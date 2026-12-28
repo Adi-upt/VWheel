@@ -11,6 +11,12 @@ namespace VWheel.Infrastructure.Adapters.Telemetry.RaceRoom;
 public sealed class RaceRoomTelemetryAdapter : ITelemetryProviderPort
 {
     private const float RpsToRpmFactor = 60f / (2f * MathF.PI);
+    private const float GravityMps2 = 9.80665f;
+    private const int MtrlGrass = 2;
+    private const int MtrlDirt = 3;
+    private const int MtrlGravel = 4;
+    private const int MtrlRumble = 5;
+    private const int MtrlConcrete = 6;
     private readonly R3EPoller _poller = new();
 
     public string Name => _poller.Name;
@@ -54,6 +60,37 @@ public sealed class RaceRoomTelemetryAdapter : ITelemetryProviderPort
             lapDeltaMs = (int)MathF.Round(raw.TimeDeltaBestSelf * 1000f);
         }
 
+        float svFL = SignedFinite(raw.Player.SuspensionVelocity.FrontLeft);
+        float svFR = SignedFinite(raw.Player.SuspensionVelocity.FrontRight);
+        float svRL = SignedFinite(raw.Player.SuspensionVelocity.RearLeft);
+        float svRR = SignedFinite(raw.Player.SuspensionVelocity.RearRight);
+
+        float maxSuspVel = MathF.Max(
+            MathF.Max(MathF.Abs(svFL), MathF.Abs(svFR)),
+            MathF.Max(MathF.Abs(svRL), MathF.Abs(svRR)));
+        float suspAsymmetry = MathF.Max(
+            MathF.Abs(svFL - svFR),
+            MathF.Abs(svRL - svRR));
+
+        byte kerbWheels = 0;
+        byte offTrackWheels = 0;
+        ClassifySurface(raw.TireOnMtrl.FrontLeft, MathF.Abs(svFL), ref kerbWheels, ref offTrackWheels);
+        ClassifySurface(raw.TireOnMtrl.FrontRight, MathF.Abs(svFR), ref kerbWheels, ref offTrackWheels);
+        ClassifySurface(raw.TireOnMtrl.RearLeft, MathF.Abs(svRL), ref kerbWheels, ref offTrackWheels);
+        ClassifySurface(raw.TireOnMtrl.RearRight, MathF.Abs(svRR), ref kerbWheels, ref offTrackWheels);
+
+        float latG = SanitizeFinite((float)raw.Player.LocalGforce.X);
+        float vertG = SanitizeFinite((float)raw.Player.LocalGforce.Y);
+        float lonG = SanitizeFinite((float)raw.Player.LocalGforce.Z);
+        if (latG == 0f && vertG == 0f && lonG == 0f)
+        {
+            latG = SanitizeFinite(raw.LocalAcceleration.X / GravityMps2);
+            vertG = SanitizeFinite(raw.LocalAcceleration.Y / GravityMps2);
+            lonG = SanitizeFinite(raw.LocalAcceleration.Z / GravityMps2);
+        }
+
+        float carDamageTotal = ComputeDamageTotal(in raw.CarDamage);
+
         return new TelemetryFrame(
             Rpm: rpm,
             MaxRpm: maxRpm,
@@ -70,7 +107,51 @@ public sealed class RaceRoomTelemetryAdapter : ITelemetryProviderPort
             TireWearFL: ClampByte(raw.TireWear.FrontLeft * 100f),
             TireWearFR: ClampByte(raw.TireWear.FrontRight * 100f),
             TireWearRL: ClampByte(raw.TireWear.RearLeft * 100f),
-            TireWearRR: ClampByte(raw.TireWear.RearRight * 100f));
+            TireWearRR: ClampByte(raw.TireWear.RearRight * 100f),
+            KerbWheelCount: kerbWheels,
+            OffTrackWheelCount: offTrackWheels,
+            MaxSuspensionVelocity: maxSuspVel,
+            LateralG: latG,
+            LongitudinalG: lonG,
+            VerticalG: vertG,
+            CarDamageTotal: carDamageTotal,
+            SuspensionAsymmetry: suspAsymmetry);
+    }
+
+    private static void ClassifySurface(int material, float wheelSuspVelAbs, ref byte kerbWheels, ref byte offTrackWheels)
+    {
+        if (material == MtrlRumble || (material == MtrlConcrete && wheelSuspVelAbs >= 0.14f))
+        {
+            kerbWheels++;
+        }
+        else if (material is MtrlGrass or MtrlDirt or MtrlGravel)
+        {
+            offTrackWheels++;
+        }
+    }
+
+    private static float SignedFinite(double value) => double.IsFinite(value) ? (float)value : 0f;
+
+    private static float SanitizeFinite(float value) => float.IsFinite(value) ? value : 0f;
+
+    private static float ComputeDamageTotal(in R3E.Data.CarDamage damage)
+    {
+        float sum = 0f;
+        bool hasValid = false;
+        AccumulateDamage(damage.Engine, ref sum, ref hasValid);
+        AccumulateDamage(damage.Transmission, ref sum, ref hasValid);
+        AccumulateDamage(damage.Aerodynamics, ref sum, ref hasValid);
+        AccumulateDamage(damage.Suspension, ref sum, ref hasValid);
+        return hasValid ? sum : -1f;
+    }
+
+    private static void AccumulateDamage(float value, ref float sum, ref bool hasValid)
+    {
+        if (float.IsFinite(value) && value >= 0f)
+        {
+            sum += value;
+            hasValid = true;
+        }
     }
 
     private static ushort ClampUShort(float value)

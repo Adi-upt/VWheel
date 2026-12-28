@@ -144,7 +144,7 @@ public partial class MainForm : Form
         string ffbLine = _useCase.GetText(snapshot.HasFfbSupport ? "ffb_active" : "ffb_alert");
         if (snapshot.HasFfbSupport)
         {
-            ffbLine = $"{ffbLine} ({snapshot.FfbPacketsSent} pkts | last: {snapshot.LastFfbIntensity})";
+            ffbLine = $"{ffbLine} ({snapshot.FfbPacketsSent} pkts | {snapshot.LastHapticSource}: {snapshot.LastFfbIntensity})";
         }
         string telemetryLine = string.IsNullOrEmpty(snapshot.ActiveTelemetrySource)
             ? _useCase.GetText("tel_wait")

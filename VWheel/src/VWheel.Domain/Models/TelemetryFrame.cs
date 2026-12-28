@@ -16,4 +16,12 @@ public readonly record struct TelemetryFrame(
     byte TireWearFL = 0,
     byte TireWearFR = 0,
     byte TireWearRL = 0,
-    byte TireWearRR = 0);
+    byte TireWearRR = 0,
+    byte KerbWheelCount = 0,
+    byte OffTrackWheelCount = 0,
+    float MaxSuspensionVelocity = 0f,
+    float LateralG = 0f,
+    float LongitudinalG = 0f,
+    float VerticalG = 0f,
+    float CarDamageTotal = -1f,
+    float SuspensionAsymmetry = 0f);

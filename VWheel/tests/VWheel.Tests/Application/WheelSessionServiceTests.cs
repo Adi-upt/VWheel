@@ -236,6 +236,92 @@ public class WheelSessionServiceTests
     }
 
     [Fact]
+    public void TelemetryHaptics_EmitsKerbAndImpactV2Packets_AndImpactBypassesDirectInputThrottle()
+    {
+        DateTime now = new(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var controller = new FakeController();
+        var transport = new FakeTransport();
+        var raceRoom = new FakeTelemetryProvider("RaceRoom");
+
+        using var service = new WheelSessionService(
+            controller,
+            transport,
+            new FakeBeacon(),
+            new FakeConfigRepository(),
+            new FakeLocalization(),
+            new LinearSteeringStrategy(),
+            () => now,
+            telemetryProviders: [raceRoom]);
+
+        Assert.True(service.Start(out _));
+
+        // Connect as Protocol v2 client
+        byte[] hb = new byte[VWheelPacketCodec.HeartbeatV2Size];
+        VWheelPacketCodec.EncodeHeartbeatV2(1U, hb);
+        transport.EmitPacket(hb, "192.168.1.21:54321", "UDP (Wi-Fi/LAN)");
+        transport.SentPayloads.Clear();
+
+        // Warmup frames (4)
+        var baseFrame = new TelemetryFrame(5000, 8000, 7600, 120f, 3, 50, 0, CarDamageTotal: 4.0f);
+        for (int i = 0; i < 4; i++)
+        {
+            raceRoom.Emit(baseFrame);
+            now = now.AddMilliseconds(20);
+        }
+
+        transport.SentPayloads.Clear();
+
+        // Trigger DirectInput FFB to prime 40ms throttle gate
+        controller.RaiseFfb(new HapticSignal(HapticSource.DirectInputConstant, 90));
+        Assert.Single(transport.SentPayloads);
+        Assert.Equal((byte)HapticSource.DirectInputConstant, transport.SentPayloads[0][4]);
+
+        // Immediate impact must bypass DirectInput throttle and emit MsgTypeHaptic with HapticSource.Impact
+        var crashFrame = new TelemetryFrame(
+            4800, 8000, 7600, 100f, 3, 50, 0,
+            KerbWheelCount: 2,
+            LateralG: 5.0f,
+            CarDamageTotal: 3.7f);
+        raceRoom.Emit(crashFrame);
+
+        var hapticPackets = transport.SentPayloads
+            .Where(p => p.Length == VWheelPacketCodec.HapticV2Size && p[2] == VWheelPacketCodec.MsgTypeHaptic)
+            .ToList();
+
+        Assert.Equal(2, hapticPackets.Count);
+        Assert.Equal((byte)HapticSource.Impact, hapticPackets[1][4]);
+        Assert.Equal(HapticSource.Impact, service.GetSnapshot().LastHapticSource);
+
+        // Gradual recovery from crash G-load before hitting kerb
+        now = now.AddMilliseconds(100);
+        raceRoom.Emit(new TelemetryFrame(
+            4900, 8000, 7600, 105f, 3, 50, 0,
+            LateralG: 2.5f,
+            CarDamageTotal: 3.7f));
+        now = now.AddMilliseconds(100);
+        raceRoom.Emit(new TelemetryFrame(
+            5000, 8000, 7600, 110f, 3, 50, 0,
+            LateralG: 0.5f,
+            CarDamageTotal: 3.7f));
+
+        // Advance past cooldown and hit kerb
+        now = now.AddMilliseconds(200);
+        transport.SentPayloads.Clear();
+        var kerbFrame = new TelemetryFrame(
+            5200, 8000, 7600, 120f, 3, 50, 0,
+            KerbWheelCount: 2,
+            MaxSuspensionVelocity: 0.4f,
+            LateralG: 0.5f,
+            CarDamageTotal: 3.7f);
+        raceRoom.Emit(kerbFrame);
+
+        var kerbPacket = transport.SentPayloads
+            .Single(p => p.Length == VWheelPacketCodec.HapticV2Size && p[2] == VWheelPacketCodec.MsgTypeHaptic);
+        Assert.Equal((byte)HapticSource.Kerb, kerbPacket[4]);
+        Assert.Equal(HapticSource.Kerb, service.GetSnapshot().LastHapticSource);
+    }
+
+    [Fact]
     public void UpdateCalibration_PersistsConfig_AndActivatesGammaAndDeadzoneStrategy()
     {
         var controller = new FakeController();

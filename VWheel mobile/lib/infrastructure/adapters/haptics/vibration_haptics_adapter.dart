@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:vibration/vibration.dart';
 
 import '../../../application/ports/haptics_port.dart';
+import '../../../domain/enums/haptic_source.dart';
 import '../../../domain/strategies/haptic_pulse_strategy.dart';
 
 class VibrationHapticsAdapter implements HapticsPort {
@@ -24,32 +25,49 @@ class VibrationHapticsAdapter implements HapticsPort {
   }
 
   @override
-  void triggerFfb(int intensity) {
-    if (_inFlight) return;
+  void triggerFfb(
+    int intensity, {
+    HapticSource source = HapticSource.directInputConstant,
+    int durationMs = 0,
+  }) {
+    final isImpact = source == HapticSource.impact;
+    if (_inFlight && !isImpact) return;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final pulse = _pulseStrategy.evaluate(intensity: intensity, nowMs: nowMs);
+    final pulse = _pulseStrategy.evaluate(
+      intensity: intensity,
+      nowMs: nowMs,
+      source: source,
+      requestedDurationMs: durationMs,
+    );
     if (pulse == null) return;
 
     if (_hasCustomVibration) {
+      if (isImpact && _inFlight) {
+        _triggerFallbackImpact(intensity, source);
+        return;
+      }
+
       _inFlight = true;
       Vibration.vibrate(
         duration: pulse.durationMs,
         amplitude: pulse.amplitude,
       ).catchError((Object _) {
-        _triggerFallbackImpact(intensity);
+        _triggerFallbackImpact(intensity, source);
       }).whenComplete(() {
         _inFlight = false;
       });
     } else {
-      _triggerFallbackImpact(intensity);
+      _triggerFallbackImpact(intensity, source);
     }
   }
 
-  void _triggerFallbackImpact(int intensity) {
-    if (intensity > 180) {
+  void _triggerFallbackImpact(int intensity, HapticSource source) {
+    if (source == HapticSource.impact || intensity > 180) {
       HapticFeedback.heavyImpact();
-    } else if (intensity > 90) {
+    } else if (source == HapticSource.kerb ||
+        source == HapticSource.gearShift ||
+        intensity > 90) {
       HapticFeedback.mediumImpact();
     } else {
       HapticFeedback.lightImpact();

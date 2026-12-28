@@ -5,10 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vwheel_mobile/application/protocol/vwheel_packet_codec.dart';
 import 'package:vwheel_mobile/domain/enums/connection_mode.dart';
+import 'package:vwheel_mobile/domain/enums/haptic_source.dart';
 import 'package:vwheel_mobile/domain/models/telemetry_frame.dart';
 import 'package:vwheel_mobile/domain/models/vwheel_element.dart';
 import 'package:vwheel_mobile/domain/models/wheel_input_state.dart';
 import 'package:vwheel_mobile/domain/states/connection_state.dart';
+import 'package:vwheel_mobile/domain/states/launch_clutch_state.dart';
+import 'package:vwheel_mobile/domain/strategies/clutch_strategy.dart';
 import 'package:vwheel_mobile/domain/strategies/haptic_pulse_strategy.dart';
 import 'package:vwheel_mobile/domain/strategies/steering_strategy.dart';
 import 'package:vwheel_mobile/presentation/widgets/driving_control_element.dart';
@@ -39,7 +42,7 @@ void main() {
       expect(blended, closeTo(13.5, 0.01));
     });
 
-    test('GyroscopeStrategy supports 900 degree lock-to-lock and recenter', () {
+    test('GyroscopeStrategy supports 900 degree lock-to-lock and gravity-guarded recenter', () {
       final strategy = GyroscopeSteeringStrategy(maxRotationDegrees: 900.0);
       strategy.computeFromGyroscope(pi * 2, 1.0); // 360 deg
       expect(strategy.currentAngle, closeTo(360.0, 0.01));
@@ -47,51 +50,91 @@ void main() {
       strategy.computeFromGyroscope(pi, 1.0); // 540 deg -> clamped to 450
       expect(strategy.currentAngle, closeTo(450.0, 0.01));
 
-      strategy.recenter();
-      expect(strategy.currentAngle, 0.0);
+      // Tilted phone rejects recenter and preserves current angle
+      strategy.computeFromAccelerometer(5.0, 8.0, 0.0);
+      expect(strategy.isHorizontalLevel, isFalse);
+      expect(strategy.recenter(), isFalse);
+      expect(strategy.currentAngle, closeTo(450.0, 0.01));
+
+      // Horizontal upright phone accepts recenter and resets to 0
+      strategy.computeFromAccelerometer(9.8, 0.0, 0.0);
+      expect(strategy.isHorizontalLevel, isTrue);
+      expect(strategy.recenter(), isTrue);
+      expect(strategy.currentAngle, closeTo(0.0, 0.01));
     });
 
-    test('QuaternionSteeringStrategy captures reference, unwraps past 180, handles double cover, and recenters', () {
-      final strategy = QuaternionSteeringStrategy(maxRotationDegrees: 900.0);
+    test('QuaternionSteeringStrategy enforces horizontal recenter, resets 360° wrap, unwraps 900°, and handles double cover', () {
+      List<double> qMul(List<double> a, List<double> b) => [
+            a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+            a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+            a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+            a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+          ];
 
-      // Non-finite and zero quaternions ignored safely.
-      expect(strategy.computeFromQuaternion(double.nan, 0, 0, 1), 0.0);
-      expect(strategy.computeFromQuaternion(0, 0, 0, 0), 0.0);
-
-      List<double> qz(double deg) {
+      // Upright landscape base quaternion (90 deg about Y: world-up is along device -X)
+      final qUpright = [0.0, sin(pi / 4), 0.0, cos(pi / 4)];
+      List<double> uprightQz(double deg) {
         final half = deg * pi / 360.0;
-        return [0.0, 0.0, sin(half), cos(half)];
+        return qMul(qUpright, [0.0, 0.0, sin(half), cos(half)]);
       }
 
-      // First valid sample establishes reference at 0 deg.
-      var q = qz(0);
-      expect(strategy.computeFromQuaternion(q[0], q[1], q[2], q[3]), 0.0);
+      // 1) 900-degree multi-turn unwrapping & double cover continuity
+      final strategy900 = QuaternionSteeringStrategy(maxRotationDegrees: 900.0);
+      expect(strategy900.computeFromQuaternion(double.nan, 0, 0, 1), 0.0);
+      expect(strategy900.computeFromQuaternion(0, 0, 0, 0), 0.0);
 
-      // Step up past +180 deg to +450 deg in 60-deg increments.
+      var q = uprightQz(0);
+      expect(strategy900.computeFromQuaternion(q[0], q[1], q[2], q[3]), closeTo(0.0, 0.05));
+      expect(strategy900.isHorizontalLevel, isTrue);
+
       for (final deg in [60.0, 120.0, 180.0, 240.0, 300.0, 360.0, 420.0]) {
-        q = qz(deg);
+        q = uprightQz(deg);
         expect(
-          strategy.computeFromQuaternion(q[0], q[1], q[2], q[3]),
+          strategy900.computeFromQuaternion(q[0], q[1], q[2], q[3]),
           closeTo(deg, 0.05),
         );
       }
 
       // Double-cover sign flip (-q == q) must remain continuous at +420 deg.
-      q = qz(420.0);
+      q = uprightQz(420.0);
       expect(
-        strategy.computeFromQuaternion(-q[0], -q[1], -q[2], -q[3]),
+        strategy900.computeFromQuaternion(-q[0], -q[1], -q[2], -q[3]),
         closeTo(420.0, 0.05),
       );
 
       // Exceeding half-lock (450 deg) clamps cleanly.
-      q = qz(480.0);
-      expect(strategy.computeFromQuaternion(q[0], q[1], q[2], q[3]), closeTo(450.0, 0.05));
+      q = uprightQz(480.0);
+      expect(strategy900.computeFromQuaternion(q[0], q[1], q[2], q[3]), closeTo(450.0, 0.05));
 
-      // Recenter uses last sample as new zero.
-      strategy.recenter();
-      expect(strategy.currentAngle, 0.0);
-      q = qz(480.0);
-      expect(strategy.computeFromQuaternion(q[0], q[1], q[2], q[3]), closeTo(0.0, 0.05));
+      // 2) Gravity-guarded horizontal recenter on 360-degree lock
+      final strategy360 = QuaternionSteeringStrategy(maxRotationDegrees: 360.0);
+      q = uprightQz(0);
+      strategy360.computeFromQuaternion(q[0], q[1], q[2], q[3]);
+
+      // Turn to 45 deg -> NOT horizontal -> recenter must return false and keep 45 deg
+      q = uprightQz(45);
+      expect(strategy360.computeFromQuaternion(q[0], q[1], q[2], q[3]), closeTo(45.0, 0.05));
+      expect(strategy360.isHorizontalLevel, isFalse);
+      expect(strategy360.recenter(), isFalse);
+      expect(strategy360.currentAngle, closeTo(45.0, 0.05));
+
+      // Flat on table (identity quaternion, gz == 1.0) -> NOT horizontal -> rejected
+      expect(strategy360.computeFromQuaternion(0, 0, 0, 1), anything);
+      expect(strategy360.isHorizontalLevel, isFalse);
+      expect(strategy360.recenter(), isFalse);
+
+      // Complete full 360 deg turn in 60 deg steps -> clamped at +180 deg, physically horizontal
+      final resetStrategy = QuaternionSteeringStrategy(maxRotationDegrees: 360.0);
+      for (final deg in [0.0, 60.0, 120.0, 180.0, 240.0, 300.0, 360.0]) {
+        q = uprightQz(deg);
+        resetStrategy.computeFromQuaternion(q[0], q[1], q[2], q[3]);
+      }
+      expect(resetStrategy.currentAngle, closeTo(180.0, 0.05));
+      expect(resetStrategy.isHorizontalLevel, isTrue);
+
+      // Recenter resets accumulated 360 deg back to 0 deg without unwinding!
+      expect(resetStrategy.recenter(), isTrue);
+      expect(resetStrategy.currentAngle, closeTo(0.0, 0.05));
     });
   });
 
@@ -290,6 +333,72 @@ void main() {
       expect(afterCooldown, isNotNull);
       expect(afterCooldown!.durationMs, 40);
     });
+
+    test('prioritizes impact and kerb over DirectInput and differentiates profiles', () {
+      final strategy = AdaptivePhoneHapticStrategy();
+
+      // Steady DirectInput FFB pulse starts cooldown
+      final di = strategy.evaluate(
+        intensity: 100,
+        nowMs: 1000,
+        source: HapticSource.directInputConstant,
+      );
+      expect(di, isNotNull);
+      expect(di!.durationMs, 40);
+
+      // Kerb arrives 30ms later (higher priority than DirectInput) -> overrides
+      final kerb = strategy.evaluate(
+        intensity: 150,
+        nowMs: 1030,
+        source: HapticSource.kerb,
+        requestedDurationMs: 34,
+      );
+      expect(kerb, isNotNull);
+      expect(kerb!.durationMs, 34);
+      expect(kerb.amplitude, 150);
+
+      // Impact arrives 16ms later -> ALWAYS overrides immediately
+      final impact = strategy.evaluate(
+        intensity: 240,
+        nowMs: 1046,
+        source: HapticSource.impact,
+        requestedDurationMs: 125,
+      );
+      expect(impact, isNotNull);
+      expect(impact!.durationMs, 125);
+      expect(impact.amplitude, 240);
+
+      // Distinct profiles after cooldown
+      final shift = strategy.evaluate(
+        intensity: 165,
+        nowMs: 1250,
+        source: HapticSource.gearShift,
+        requestedDurationMs: 22,
+      );
+      final abs = strategy.evaluate(
+        intensity: 145,
+        nowMs: 1320,
+        source: HapticSource.abs,
+        requestedDurationMs: 22,
+      );
+      final tc = strategy.evaluate(
+        intensity: 115,
+        nowMs: 1400,
+        source: HapticSource.tractionControl,
+        requestedDurationMs: 18,
+      );
+      final lim = strategy.evaluate(
+        intensity: 120,
+        nowMs: 1480,
+        source: HapticSource.revLimiter,
+        requestedDurationMs: 20,
+      );
+
+      expect(shift!.amplitude, 165);
+      expect(abs!.amplitude, 145);
+      expect(tc!.durationMs, 18);
+      expect(lim!.cooldownMs, 68);
+    });
   });
 
   testWidgets('DrivingControlElement supports simultaneous raw multi-touch', (tester) async {
@@ -381,5 +490,64 @@ void main() {
 
     await gasGesture.up();
     expect(pedalValue, 0.0);
+  });
+
+  group('AutoBitePointClutchStrategy', () {
+    test('arms at 100%, drops to bite point on release, holds, ramps to 0%, and re-arms', () {
+      final strategy = AutoBitePointClutchStrategy()
+        ..configure(bitePointPercent: 0.55, releaseDurationMs: 600); // hold = 150ms
+
+      expect(strategy.phase, LaunchPhase.idle);
+      expect(strategy.effectiveClutchPercent, 0.0);
+
+      // Press trigger -> 100% armed
+      expect(strategy.onLaunchTriggerChanged(pressed: true, nowMs: 1000), 1.0);
+      expect(strategy.phase, LaunchPhase.armed);
+
+      // Release trigger -> instant bite point (55%) hold
+      expect(strategy.onLaunchTriggerChanged(pressed: false, nowMs: 1200), closeTo(0.55, 0.001));
+      expect(strategy.phase, LaunchPhase.biteHold);
+      expect(strategy.isSequenceActive, isTrue);
+
+      // Still inside 150ms hold -> stays at 55%
+      expect(strategy.tick(1300), closeTo(0.55, 0.001));
+      expect(strategy.phase, LaunchPhase.biteHold);
+
+      // Hold elapsed -> enters releasing at 55%
+      expect(strategy.tick(1350), closeTo(0.55, 0.001));
+      expect(strategy.phase, LaunchPhase.releasing);
+
+      // Halfway through 600ms release -> ~27.5%
+      expect(strategy.tick(1650), closeTo(0.275, 0.005));
+      expect(strategy.phase, LaunchPhase.releasing);
+
+      // Re-arming mid-release jumps immediately to 100%
+      expect(strategy.onLaunchTriggerChanged(pressed: true, nowMs: 1700), 1.0);
+      expect(strategy.phase, LaunchPhase.armed);
+
+      // Release again and complete ramp to idle
+      strategy.onLaunchTriggerChanged(pressed: false, nowMs: 1800);
+      strategy.tick(1950); // start releasing
+      expect(strategy.tick(2550), 0.0);
+      expect(strategy.phase, LaunchPhase.idle);
+      expect(strategy.isSequenceActive, isFalse);
+    });
+
+    test('combines manual clutch pedal via max(manual, auto)', () {
+      final strategy = AutoBitePointClutchStrategy()
+        ..configure(bitePointPercent: 0.50, releaseDurationMs: 600);
+
+      strategy.onLaunchTriggerChanged(pressed: true, nowMs: 0);
+      strategy.onLaunchTriggerChanged(pressed: false, nowMs: 100); // auto = 0.50
+
+      strategy.setManualClutch(0.30);
+      expect(strategy.effectiveClutchPercent, closeTo(0.50, 0.001));
+
+      strategy.setManualClutch(0.80);
+      expect(strategy.effectiveClutchPercent, closeTo(0.80, 0.001));
+
+      strategy.setManualClutch(0.0);
+      expect(strategy.effectiveClutchPercent, closeTo(0.50, 0.001));
+    });
   });
 }

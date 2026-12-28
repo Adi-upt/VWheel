@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.view.KeyEvent
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -16,12 +17,15 @@ import kotlin.math.sqrt
 class MainActivity : FlutterActivity() {
     companion object {
         private const val GAME_ROTATION_CHANNEL = "vwheel/game_rotation"
+        private const val HARDWARE_KEYS_CHANNEL = "vwheel/hardware_keys"
         private const val DEVICE_CHANNEL = "vwheel/device"
         private const val TARGET_SAMPLING_PERIOD_US = 5000 // 200 Hz
     }
 
     private var sensorManager: SensorManager? = null
     private var sensorListener: SensorEventListener? = null
+    @Volatile private var capturedVolumeKey: String = "none"
+    private var hardwareKeySink: EventChannel.EventSink? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -84,6 +88,17 @@ class MainActivity : FlutterActivity() {
                 }
             })
 
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, HARDWARE_KEYS_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    hardwareKeySink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    hardwareKeySink = null
+                }
+            })
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DEVICE_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -98,9 +113,46 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(null)
                     }
+                    "setCapturedVolumeKey" -> {
+                        val key = call.arguments as? String ?: "none"
+                        capturedVolumeKey = if (key == "volume_up" || key == "volume_down") key else "none"
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun targetKeyCode(): Int {
+        return when (capturedVolumeKey) {
+            "volume_up" -> KeyEvent.KEYCODE_VOLUME_UP
+            "volume_down" -> KeyEvent.KEYCODE_VOLUME_DOWN
+            else -> -1
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val target = targetKeyCode()
+        if (target != -1 && keyCode == target) {
+            if (event == null || event.repeatCount == 0) {
+                hardwareKeySink?.success(
+                    mapOf("key" to capturedVolumeKey, "pressed" to true)
+                )
+            }
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        val target = targetKeyCode()
+        if (target != -1 && keyCode == target) {
+            hardwareKeySink?.success(
+                mapOf("key" to capturedVolumeKey, "pressed" to false)
+            )
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     private fun unregisterRotationListener() {
@@ -118,6 +170,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        capturedVolumeKey = "none"
+        hardwareKeySink = null
         unregisterRotationListener()
         window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onDestroy()

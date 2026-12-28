@@ -87,17 +87,16 @@ class SensorsPlusAdapter implements SensorSourcePort {
   }) {
     _lastGyroTime = DateTime.now();
 
-    if (mode == SensorMode.accelerometer || mode == SensorMode.fusion) {
-      _accelSub = accelerometerEventStream(samplingPeriod: _samplingPeriod)
-          .listen(
-        (event) {
-          onAccelerometer(event.x, event.y, event.z);
-        },
-        onError: (Object e) {
-          debugPrint('Accelerometer error: $e');
-        },
-      );
-    }
+    // Always listen to accelerometer for horizontal level verification in non-3D modes.
+    _accelSub = accelerometerEventStream(samplingPeriod: _samplingPeriod)
+        .listen(
+      (event) {
+        onAccelerometer(event.x, event.y, event.z);
+      },
+      onError: (Object e) {
+        debugPrint('Accelerometer error: $e');
+      },
+    );
 
     if (mode == SensorMode.gyroscope || mode == SensorMode.fusion) {
       _gyroSub = gyroscopeEventStream(samplingPeriod: _samplingPeriod).listen(

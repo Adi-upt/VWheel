@@ -13,6 +13,7 @@ public sealed class WheelSessionService : IWheelServerUseCase
 {
     private const byte MinFfbIntensityThreshold = 15;
     private const long FfbThrottleMilliseconds = 40;
+    private const long TelemetryHapticMinIntervalMilliseconds = 20;
     private const long TelemetryThrottleMilliseconds = 16;
     private static readonly TimeSpan DisconnectTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan WatchdogInterval = TimeSpan.FromSeconds(1);
@@ -27,6 +28,7 @@ public sealed class WheelSessionService : IWheelServerUseCase
     private readonly ILocalizationPort _localization;
     private readonly ISteeringCurveStrategy _steeringStrategy;
     private readonly ISteeringCurveStrategy _gammaStrategy;
+    private readonly ITelemetryHapticsStrategy _telemetryHapticsStrategy;
     private readonly IReadOnlyList<ITelemetryProviderPort> _telemetryProviders;
     private readonly Func<DateTime> _utcNow;
 
@@ -40,6 +42,7 @@ public sealed class WheelSessionService : IWheelServerUseCase
     private long _lastFfbTimestamp;
     private long _ffbPacketsSent;
     private int _lastFfbIntensity;
+    private int _lastHapticSource;
     private long _lastTelemetrySendTimestamp;
     private long _lastInputArrivalTimestamp;
     private long _rateWindowStartTimestamp;
@@ -69,7 +72,8 @@ public sealed class WheelSessionService : IWheelServerUseCase
         ISteeringCurveStrategy steeringStrategy,
         Func<DateTime>? utcNow = null,
         IReadOnlyList<ITelemetryProviderPort>? telemetryProviders = null,
-        ISteeringCurveStrategy? gammaStrategy = null)
+        ISteeringCurveStrategy? gammaStrategy = null,
+        ITelemetryHapticsStrategy? telemetryHapticsStrategy = null)
     {
         _controller = controller;
         _transport = transport;
@@ -78,6 +82,7 @@ public sealed class WheelSessionService : IWheelServerUseCase
         _localization = localization;
         _steeringStrategy = steeringStrategy;
         _gammaStrategy = gammaStrategy ?? new GammaSteeringStrategy();
+        _telemetryHapticsStrategy = telemetryHapticsStrategy ?? new SimRacingTelemetryHapticsStrategy();
         _telemetryProviders = telemetryProviders ?? [];
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
 
@@ -200,15 +205,19 @@ public sealed class WheelSessionService : IWheelServerUseCase
             _lastInputArrivalTimestamp = 0;
             _transportMode = string.Empty;
             _remoteEndpointLabel = string.Empty;
+            _telemetryHapticsStrategy.Reset();
+            Interlocked.Exchange(ref _lastFfbTimestamp, 0);
             Interlocked.Exchange(ref _ffbPacketsSent, 0);
             Volatile.Write(ref _lastFfbIntensity, 0);
+            Volatile.Write(ref _lastHapticSource, (int)HapticSource.DirectInputConstant);
         }
     }
 
     public SessionSnapshot GetSnapshot() => Volatile.Read(ref _snapshot) with
     {
         FfbPacketsSent = Interlocked.Read(ref _ffbPacketsSent),
-        LastFfbIntensity = (byte)Volatile.Read(ref _lastFfbIntensity)
+        LastFfbIntensity = (byte)Volatile.Read(ref _lastFfbIntensity),
+        LastHapticSource = (HapticSource)Volatile.Read(ref _lastHapticSource)
     };
 
     public AxisCalibration GetCalibration()
@@ -422,18 +431,32 @@ public sealed class WheelSessionService : IWheelServerUseCase
             return;
         }
 
-        long nowTimestamp = Stopwatch.GetTimestamp();
-        long previousTimestamp = Interlocked.Read(ref _lastFfbTimestamp);
-        long minIntervalTicks = (long)(Stopwatch.Frequency * (FfbThrottleMilliseconds / 1000.0));
+        SendHapticSignal(signal, isTelemetryEvent: false);
+    }
 
-        if (nowTimestamp - previousTimestamp < minIntervalTicks)
+    private void SendHapticSignal(HapticSignal signal, bool isTelemetryEvent)
+    {
+        long nowMs = _utcNow().Ticks / TimeSpan.TicksPerMillisecond;
+        if (signal.Source != HapticSource.Impact)
         {
-            return;
+            long minIntervalMs = isTelemetryEvent
+                ? TelemetryHapticMinIntervalMilliseconds
+                : FfbThrottleMilliseconds;
+            long previousMs = Interlocked.Read(ref _lastFfbTimestamp);
+
+            if (previousMs != 0 && nowMs - previousMs < minIntervalMs)
+            {
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref _lastFfbTimestamp, nowMs, previousMs) != previousMs)
+            {
+                return;
+            }
         }
-
-        if (Interlocked.CompareExchange(ref _lastFfbTimestamp, nowTimestamp, previousTimestamp) != previousTimestamp)
+        else
         {
-            return;
+            Interlocked.Exchange(ref _lastFfbTimestamp, nowMs);
         }
 
         if (Volatile.Read(ref _clientProtocolVersion) >= 2)
@@ -451,6 +474,7 @@ public sealed class WheelSessionService : IWheelServerUseCase
 
         Interlocked.Increment(ref _ffbPacketsSent);
         Volatile.Write(ref _lastFfbIntensity, signal.Intensity);
+        Volatile.Write(ref _lastHapticSource, (int)signal.Source);
     }
 
     private void OnTelemetryReceived(string sourceName, TelemetryFrame frame)
@@ -461,8 +485,10 @@ public sealed class WheelSessionService : IWheelServerUseCase
         }
 
         DateTime now = _utcNow();
+        long nowMs = now.Ticks / TimeSpan.TicksPerMillisecond;
         bool isConnected;
         bool isV2;
+        HapticSignal? telemetryHaptic = null;
 
         lock (_stateLock)
         {
@@ -481,11 +507,26 @@ public sealed class WheelSessionService : IWheelServerUseCase
             _lastTelemetryFrameUtc = now;
             isConnected = _sessionState.Status == SessionStatus.Connected;
             isV2 = Volatile.Read(ref _clientProtocolVersion) >= 2;
+
+            if (isConnected)
+            {
+                telemetryHaptic = _telemetryHapticsStrategy.Evaluate(in frame, nowMs);
+            }
         }
 
         UpdateSnapshot(now);
 
-        if (!isConnected || !isV2)
+        if (!isConnected)
+        {
+            return;
+        }
+
+        if (telemetryHaptic.HasValue)
+        {
+            SendHapticSignal(telemetryHaptic.Value, isTelemetryEvent: true);
+        }
+
+        if (!isV2)
         {
             return;
         }
@@ -567,6 +608,7 @@ public sealed class WheelSessionService : IWheelServerUseCase
             {
                 _activeTelemetrySource = string.Empty;
                 _lastTelemetryFrame = default;
+                _telemetryHapticsStrategy.Reset();
                 stateChanged = true;
             }
         }
@@ -593,7 +635,8 @@ public sealed class WheelSessionService : IWheelServerUseCase
                 _activeTelemetrySource,
                 _lastTelemetryFrame,
                 Interlocked.Read(ref _ffbPacketsSent),
-                (byte)Volatile.Read(ref _lastFfbIntensity));
+                (byte)Volatile.Read(ref _lastFfbIntensity),
+                (HapticSource)Volatile.Read(ref _lastHapticSource));
         }
     }
 

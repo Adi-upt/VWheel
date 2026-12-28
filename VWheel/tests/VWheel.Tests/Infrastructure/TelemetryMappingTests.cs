@@ -25,7 +25,32 @@ public class TelemetryMappingTests
             TimeDeltaBestSelf = -0.25f,
             AidSettings = new R3E.Data.AidSettings { Abs = 5, Tc = 1 },
             Flags = new R3E.Data.Flags { Yellow = 1 },
-            Drs = new R3E.Data.DRS { Available = 1, Engaged = 1 }
+            Drs = new R3E.Data.DRS { Available = 1, Engaged = 1 },
+            TireOnMtrl = new R3E.Data.TireData<int>
+            {
+                FrontLeft = 5,  // Rumble (kerb)
+                FrontRight = 6, // Concrete with |SuspVel| >= 0.14 -> counted as kerb
+                RearLeft = 4,   // Gravel (off-track)
+                RearRight = 5   // Rumble (kerb)
+            },
+            Player = new R3E.Data.PlayerData
+            {
+                SuspensionVelocity = new R3E.Data.TireData<double>
+                {
+                    FrontLeft = -0.75,
+                    FrontRight = 0.2,
+                    RearLeft = 0.4,
+                    RearRight = 0.1
+                },
+                LocalGforce = new R3E.Data.Vector3<double> { X = 1.8, Y = 0.4, Z = -2.2 }
+            },
+            CarDamage = new R3E.Data.CarDamage
+            {
+                Engine = 1.0f,
+                Transmission = 0.9f,
+                Aerodynamics = 0.8f,
+                Suspension = 0.95f
+            }
         };
 
         TelemetryFrame frame = RaceRoomTelemetryAdapter.MapSharedData(in raw);
@@ -37,6 +62,14 @@ public class TelemetryMappingTests
         Assert.Equal((sbyte)4, frame.Gear);
         Assert.Equal((byte)50, frame.FuelPercent);
         Assert.Equal(-250, frame.LapDeltaMs);
+        Assert.Equal((byte)3, frame.KerbWheelCount);
+        Assert.Equal((byte)1, frame.OffTrackWheelCount);
+        Assert.Equal(0.75f, frame.MaxSuspensionVelocity, precision: 3);
+        Assert.Equal(0.95f, frame.SuspensionAsymmetry, precision: 3);
+        Assert.Equal(1.8f, frame.LateralG, precision: 3);
+        Assert.Equal(0.4f, frame.VerticalG, precision: 3);
+        Assert.Equal(-2.2f, frame.LongitudinalG, precision: 3);
+        Assert.Equal(3.65f, frame.CarDamageTotal, precision: 3);
 
         var flags = (TelemetryStatusFlags)frame.StatusFlags;
         Assert.True(flags.HasFlag(TelemetryStatusFlags.PitLimiter));

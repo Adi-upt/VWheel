@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../application/ports/device_display_port.dart';
 import '../application/ports/discovery_port.dart';
 import '../application/ports/haptics_port.dart';
+import '../application/ports/hardware_key_port.dart';
 import '../application/ports/sensor_source_port.dart';
 import '../application/ports/storage_port.dart';
 import '../application/ports/transport_port.dart';
@@ -24,6 +25,7 @@ class VWheelApp extends StatefulWidget {
     required this.sensors,
     required this.haptics,
     required this.display,
+    required this.hardwareKeys,
   });
 
   final LocalizationService localization;
@@ -34,6 +36,7 @@ class VWheelApp extends StatefulWidget {
   final SensorSourcePort sensors;
   final HapticsPort haptics;
   final DeviceDisplayPort display;
+  final HardwareKeyPort hardwareKeys;
 
   @override
   State<VWheelApp> createState() => _VWheelAppState();
@@ -90,6 +93,7 @@ class _VWheelAppState extends State<VWheelApp> {
                     sensors: widget.sensors,
                     haptics: widget.haptics,
                     display: widget.display,
+                    hardwareKeys: widget.hardwareKeys,
                   ),
                   localization: widget.localization,
                 ),

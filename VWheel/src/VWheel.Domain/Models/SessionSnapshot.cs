@@ -14,4 +14,5 @@ public sealed record SessionSnapshot(
     string ActiveTelemetrySource = "",
     TelemetryFrame Telemetry = default,
     long FfbPacketsSent = 0,
-    byte LastFfbIntensity = 0);
+    byte LastFfbIntensity = 0,
+    HapticSource LastHapticSource = HapticSource.DirectInputConstant);

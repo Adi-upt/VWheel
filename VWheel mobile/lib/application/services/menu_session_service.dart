@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../domain/enums/connection_mode.dart';
+import '../../domain/enums/launch_trigger_key.dart';
 import '../../domain/enums/sensor_mode.dart';
 import '../../domain/models/app_settings.dart';
 import '../../domain/states/connection_state.dart';
@@ -65,6 +66,11 @@ class MenuSessionService {
     required SensorMode sensorMode,
     required double maxRotationDegrees,
     required bool invertSteering,
+    required bool hapticsEnabled,
+    required double hapticGain,
+    required LaunchTriggerKey launchTriggerKey,
+    required double bitePointPercent,
+    required int launchReleaseMs,
   }) async {
     _settings = _settings.copyWith(
       connectionMode: connectionMode,
@@ -72,6 +78,11 @@ class MenuSessionService {
       sensorMode: sensorMode,
       maxRotationDegrees: maxRotationDegrees,
       invertSteering: invertSteering,
+      hapticsEnabled: hapticsEnabled,
+      hapticGain: hapticGain,
+      launchTriggerKey: launchTriggerKey,
+      bitePointPercent: bitePointPercent,
+      launchReleaseMs: launchReleaseMs,
     );
     await _storage.saveSettings(_settings);
     if (_isDisposed) return;

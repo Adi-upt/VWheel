@@ -8,5 +8,6 @@ public enum HapticSource
     TractionControl = 3,
     Kerb = 4,
     GearShift = 5,
-    RevLimiter = 6
+    RevLimiter = 6,
+    Impact = 7
 }

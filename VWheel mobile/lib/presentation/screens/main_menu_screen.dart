@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../application/services/localization_service.dart';
 import '../../application/services/menu_session_service.dart';
 import '../../domain/enums/connection_mode.dart';
+import '../../domain/enums/launch_trigger_key.dart';
 import '../../domain/enums/sensor_mode.dart';
 import '../../domain/models/driving_route_args.dart';
 
@@ -45,6 +46,11 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
     SensorMode tempSensor = current.sensorMode;
     double tempMaxRotation = current.maxRotationDegrees;
     bool tempInvertSteering = current.invertSteering;
+    bool tempHapticsEnabled = current.hapticsEnabled;
+    double tempHapticGain = current.hapticGain.clamp(0.4, 1.25);
+    LaunchTriggerKey tempLaunchKey = current.launchTriggerKey;
+    double tempBitePoint = current.bitePointPercent.clamp(0.20, 0.85);
+    int tempLaunchReleaseMs = current.launchReleaseMs.clamp(200, 2000);
 
     const rotationOptions = <double>[180, 270, 360, 540, 720, 900, 1080];
     if (!rotationOptions.contains(tempMaxRotation)) {
@@ -173,6 +179,140 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                         setDialogState(() => tempInvertSteering = val);
                       },
                     ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(widget.localization.get('haptics_enabled')),
+                      value: tempHapticsEnabled,
+                      onChanged: (val) {
+                        setDialogState(() => tempHapticsEnabled = val);
+                      },
+                    ),
+                    if (tempHapticsEnabled)
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: Text(
+                              '${widget.localization.get('haptic_gain')}: ${(tempHapticGain * 100).round()}%',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.white70,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Expanded(
+                            flex: 3,
+                            child: Slider(
+                              value: tempHapticGain,
+                              min: 0.4,
+                              max: 1.25,
+                              onChanged: (val) {
+                                setDialogState(() => tempHapticGain = val);
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<LaunchTriggerKey>(
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: widget.localization.get('launch_key'),
+                      ),
+                      initialValue: tempLaunchKey,
+                      items: [
+                        DropdownMenuItem(
+                          value: LaunchTriggerKey.volumeDown,
+                          child: Text(
+                            widget.localization.get('launch_key_vol_down'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: LaunchTriggerKey.volumeUp,
+                          child: Text(
+                            widget.localization.get('launch_key_vol_up'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: LaunchTriggerKey.none,
+                          child: Text(
+                            widget.localization.get('launch_key_none'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) {
+                          setDialogState(() => tempLaunchKey = val);
+                        }
+                      },
+                    ),
+                    if (tempLaunchKey != LaunchTriggerKey.none) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: Text(
+                              '${widget.localization.get('bite_point')}: ${(tempBitePoint * 100).round()}%',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.white70,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Expanded(
+                            flex: 3,
+                            child: Slider(
+                              value: tempBitePoint,
+                              min: 0.20,
+                              max: 0.85,
+                              onChanged: (val) {
+                                setDialogState(() => tempBitePoint = val);
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: Text(
+                              '${widget.localization.get('launch_release')}: ${(tempLaunchReleaseMs / 1000.0).toStringAsFixed(1)}s',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.white70,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Expanded(
+                            flex: 3,
+                            child: Slider(
+                              value: tempLaunchReleaseMs.toDouble(),
+                              min: 200,
+                              max: 2000,
+                              divisions: 18,
+                              onChanged: (val) {
+                                setDialogState(
+                                  () => tempLaunchReleaseMs = val.round(),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     DropdownButtonFormField<ConnectionMode>(
                       isExpanded: true,
@@ -239,6 +379,11 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                       sensorMode: tempSensor,
                       maxRotationDegrees: tempMaxRotation,
                       invertSteering: tempInvertSteering,
+                      hapticsEnabled: tempHapticsEnabled,
+                      hapticGain: tempHapticGain,
+                      launchTriggerKey: tempLaunchKey,
+                      bitePointPercent: tempBitePoint,
+                      launchReleaseMs: tempLaunchReleaseMs,
                     );
                     Navigator.pop(context);
                   },

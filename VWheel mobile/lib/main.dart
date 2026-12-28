@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'application/services/localization_service.dart';
 import 'infrastructure/adapters/device/method_channel_display_adapter.dart';
+import 'infrastructure/adapters/device/method_channel_hardware_key_adapter.dart';
 import 'infrastructure/adapters/haptics/vibration_haptics_adapter.dart';
 import 'infrastructure/adapters/network/tcp_transport_adapter.dart';
 import 'infrastructure/adapters/network/udp_discovery_adapter.dart';
@@ -23,6 +24,7 @@ void main() async {
   final sensors = SensorsPlusAdapter();
   final haptics = VibrationHapticsAdapter();
   final display = MethodChannelDisplayAdapter();
+  final hardwareKeys = MethodChannelHardwareKeyAdapter();
 
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
@@ -40,6 +42,7 @@ void main() async {
       sensors: sensors,
       haptics: haptics,
       display: display,
+      hardwareKeys: hardwareKeys,
     ),
   );
 }
