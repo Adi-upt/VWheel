@@ -36,14 +36,14 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net10.0-windows\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net10.0-windows\VWheel.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net10.0-windows\VWheel.Domain.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net10.0-windows\VWheel.Application.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net10.0-windows\VWheel.Infrastructure.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net10.0-windows\VWheel.deps.json"; DestDir: "{app}"; Flags: ignoreversion
-Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net10.0-windows\VWheel.runtimeconfig.json"; DestDir: "{app}"; Flags: ignoreversion
-Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net10.0-windows\vJoyInterface.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net9.0-windows\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net9.0-windows\VWheel.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net9.0-windows\VWheel.Domain.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net9.0-windows\VWheel.Application.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net9.0-windows\VWheel.Infrastructure.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net9.0-windows\VWheel.deps.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net9.0-windows\VWheel.runtimeconfig.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\VWheel\src\VWheel.Desktop\bin\x64\Release\net9.0-windows\vJoyInterface.dll"; DestDir: "{app}"; Flags: ignoreversion
 
 ; NUEVA RUTA DEL VJOY (Versión Brunner)
 Source: "S:\Otros\PROYECTO-VOLANTE-VIRTUAL\Instaladores\vJoySetup_v2.2.2.0_Win10_Win11.exe"; DestDir: "{app}"; Flags: ignoreversion deleteafterinstall
