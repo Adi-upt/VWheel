@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vwheel_mobile/application/ports/device_display_port.dart';
 import 'package:vwheel_mobile/application/ports/discovery_port.dart';
 import 'package:vwheel_mobile/application/ports/haptics_port.dart';
 import 'package:vwheel_mobile/application/ports/sensor_source_port.dart';
@@ -84,20 +85,52 @@ class _CountingTransport implements TransportPort {
 class _CountingSensors implements SensorSourcePort {
   int startCalls = 0;
   int stopCalls = 0;
+  void Function(double x, double y, double z, double w)? lastOnQuaternion;
 
   @override
   void start({
     required SensorMode mode,
     required void Function(double x, double y, double z) onAccelerometer,
     required void Function(double zRateRadPerSec, double dtSeconds) onGyroscope,
+    void Function(double x, double y, double z, double w)? onQuaternion,
+    void Function()? onQuaternionUnavailable,
   }) {
     startCalls++;
+    lastOnQuaternion = onQuaternion;
   }
 
   @override
   void stop() {
     stopCalls++;
   }
+}
+
+class _RecordingDisplay implements DeviceDisplayPort {
+  final List<bool> states = [];
+
+  @override
+  Future<void> setKeepScreenOn(bool enabled) async {
+    states.add(enabled);
+  }
+}
+
+class _RecordingTransport implements TransportPort {
+  final List<Uint8List> sent = [];
+
+  @override
+  Future<bool> connect(
+    String targetIp,
+    void Function(Uint8List packet) onInboundPacket,
+  ) async =>
+      true;
+
+  @override
+  void send(Uint8List packet) {
+    sent.add(Uint8List.fromList(packet));
+  }
+
+  @override
+  void disconnect() {}
 }
 
 class _NoopHaptics implements HapticsPort {
@@ -120,6 +153,7 @@ void main() {
       tcpTransport: tcp,
       sensors: sensors,
       haptics: _NoopHaptics(),
+      display: _RecordingDisplay(),
     );
 
     final startFuture = service.start(
@@ -179,5 +213,46 @@ void main() {
 
     expect(discovery.startCalls, 0);
     expect(discovery.probeCalls, 0);
+  });
+
+  test('DrivingSessionService manages keepScreenOn and recenterSteering', () async {
+    final storage = _DelayedStorage();
+    final udp = _RecordingTransport();
+    final tcp = _CountingTransport();
+    final sensors = _CountingSensors();
+    final display = _RecordingDisplay();
+    final service = DrivingSessionService(
+      storage: storage,
+      udpTransport: udp,
+      tcpTransport: tcp,
+      sensors: sensors,
+      haptics: _NoopHaptics(),
+      display: display,
+    );
+
+    final startFuture = service.start(
+      targetIp: '192.168.1.10',
+      connectionMode: ConnectionMode.wifi,
+    );
+    storage.settingsCompleter.complete(const AppSettings());
+    await startFuture;
+
+    expect(display.states, [true]);
+    expect(sensors.startCalls, 1);
+
+    // First sample sets reference, second sample rotates 90 deg around Z.
+    sensors.lastOnQuaternion?.call(0, 0, 0, 1);
+    sensors.lastOnQuaternion?.call(0, 0, 0.70710678, 0.70710678);
+
+    udp.sent.clear();
+    service.recenterSteering();
+
+    expect(udp.sent, isNotEmpty);
+    final latest = ByteData.sublistView(udp.sent.last);
+    expect(latest.getUint8(2), 0x01); // MsgTypeInput
+    expect(latest.getFloat32(8, Endian.little), closeTo(0.0, 0.001));
+
+    service.dispose();
+    expect(display.states, [true, false]);
   });
 }

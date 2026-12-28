@@ -63,11 +63,15 @@ class MenuSessionService {
     required ConnectionMode connectionMode,
     required String language,
     required SensorMode sensorMode,
+    required double maxRotationDegrees,
+    required bool invertSteering,
   }) async {
     _settings = _settings.copyWith(
       connectionMode: connectionMode,
       language: language,
       sensorMode: sensorMode,
+      maxRotationDegrees: maxRotationDegrees,
+      invertSteering: invertSteering,
     );
     await _storage.saveSettings(_settings);
     if (_isDisposed) return;

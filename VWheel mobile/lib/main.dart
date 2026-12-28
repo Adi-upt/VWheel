@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'application/services/localization_service.dart';
+import 'infrastructure/adapters/device/method_channel_display_adapter.dart';
 import 'infrastructure/adapters/haptics/vibration_haptics_adapter.dart';
 import 'infrastructure/adapters/network/tcp_transport_adapter.dart';
 import 'infrastructure/adapters/network/udp_discovery_adapter.dart';
@@ -21,6 +22,7 @@ void main() async {
   final tcpTransport = TcpTransportAdapter();
   final sensors = SensorsPlusAdapter();
   final haptics = VibrationHapticsAdapter();
+  final display = MethodChannelDisplayAdapter();
 
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
@@ -37,6 +39,7 @@ void main() async {
       tcpTransport: tcpTransport,
       sensors: sensors,
       haptics: haptics,
+      display: display,
     ),
   );
 }

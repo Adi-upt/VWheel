@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vwheel_mobile/application/ports/device_display_port.dart';
 import 'package:vwheel_mobile/application/ports/discovery_port.dart';
 import 'package:vwheel_mobile/application/ports/haptics_port.dart';
 import 'package:vwheel_mobile/application/ports/sensor_source_port.dart';
@@ -61,6 +62,8 @@ class _FakeSensors implements SensorSourcePort {
     required SensorMode mode,
     required void Function(double x, double y, double z) onAccelerometer,
     required void Function(double zRateRadPerSec, double dtSeconds) onGyroscope,
+    void Function(double x, double y, double z, double w)? onQuaternion,
+    void Function()? onQuaternionUnavailable,
   }) {}
 
   @override
@@ -75,6 +78,11 @@ class _FakeHaptics implements HapticsPort {
   void triggerFfb(int intensity) {}
 }
 
+class _FakeDisplay implements DeviceDisplayPort {
+  @override
+  Future<void> setKeepScreenOn(bool enabled) async {}
+}
+
 void main() {
   testWidgets('VWheelApp renders main menu cleanly', (WidgetTester tester) async {
     await tester.pumpWidget(
@@ -86,6 +94,7 @@ void main() {
         tcpTransport: _FakeTransport(),
         sensors: _FakeSensors(),
         haptics: _FakeHaptics(),
+        display: _FakeDisplay(),
       ),
     );
     await tester.pump();

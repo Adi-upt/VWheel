@@ -7,6 +7,7 @@ import '../../domain/models/telemetry_frame.dart';
 import '../../domain/models/vwheel_element.dart';
 import '../../domain/models/wheel_input_state.dart';
 import '../../domain/strategies/steering_strategy.dart';
+import '../ports/device_display_port.dart';
 import '../ports/haptics_port.dart';
 import '../ports/sensor_source_port.dart';
 import '../ports/storage_port.dart';
@@ -20,27 +21,34 @@ class DrivingSessionService {
     required TransportPort tcpTransport,
     required SensorSourcePort sensors,
     required HapticsPort haptics,
+    required DeviceDisplayPort display,
   })  : _storage = storage,
         _udpTransport = udpTransport,
         _tcpTransport = tcpTransport,
         _sensors = sensors,
-        _haptics = haptics;
+        _haptics = haptics,
+        _display = display;
 
   final StoragePort _storage;
   final TransportPort _udpTransport;
   final TransportPort _tcpTransport;
   final SensorSourcePort _sensors;
   final HapticsPort _haptics;
+  final DeviceDisplayPort _display;
 
   TransportPort? _activeTransport;
   Timer? _heartbeatTimer;
   final Stopwatch _sessionClock = Stopwatch();
   final Stopwatch _networkThrottle = Stopwatch()..start();
-  SteeringStrategy _steeringStrategy = ComplementaryFusionStrategy();
+  SteeringStrategy _steeringStrategy = QuaternionSteeringStrategy();
   bool _disposed = false;
+  bool _invertSteering = false;
+  double _maxRotationDegrees = 360.0;
+  SensorMode _activeSensorMode = SensorMode.gameRotation3d;
 
   void Function(TelemetryFrame frame)? _onTelemetry;
   void Function(int pingMs)? _onPingUpdated;
+  void Function(double angleDeg)? _onSteeringAngleChanged;
 
   int _sequence = 0;
   double _currentAngle = 0.0;
@@ -60,10 +68,12 @@ class DrivingSessionService {
     required ConnectionMode connectionMode,
     void Function(TelemetryFrame frame)? onTelemetry,
     void Function(int pingMs)? onPingUpdated,
+    void Function(double angleDeg)? onSteeringAngleChanged,
   }) async {
     _disposed = false;
     _onTelemetry = onTelemetry;
     _onPingUpdated = onPingUpdated;
+    _onSteeringAngleChanged = onSteeringAngleChanged;
 
     final settings = await _storage.loadSettings();
     if (_disposed) return [];
@@ -71,10 +81,23 @@ class DrivingSessionService {
     final elements = await _storage.loadLayout(settings.activeSlot);
     if (_disposed) return [];
 
+    _invertSteering = settings.invertSteering;
+    _maxRotationDegrees = settings.maxRotationDegrees;
+    _activeSensorMode = settings.sensorMode;
+
     _steeringStrategy = switch (settings.sensorMode) {
-      SensorMode.accelerometer => AccelerometerSteeringStrategy(),
-      SensorMode.gyroscope => GyroscopeSteeringStrategy(),
-      SensorMode.fusion => ComplementaryFusionStrategy(),
+      SensorMode.accelerometer => AccelerometerSteeringStrategy(
+          maxRotationDegrees: _maxRotationDegrees,
+        ),
+      SensorMode.gyroscope => GyroscopeSteeringStrategy(
+          maxRotationDegrees: _maxRotationDegrees,
+        ),
+      SensorMode.fusion => ComplementaryFusionStrategy(
+          maxRotationDegrees: _maxRotationDegrees,
+        ),
+      SensorMode.gameRotation3d => QuaternionSteeringStrategy(
+          maxRotationDegrees: _maxRotationDegrees,
+        ),
     };
 
     // Strategy selection between USB ADB TCP and Wi-Fi/LAN UDP.
@@ -94,6 +117,13 @@ class DrivingSessionService {
       return elements;
     }
 
+    await _display.setKeepScreenOn(true);
+    if (_disposed) {
+      await _display.setKeepScreenOn(false);
+      transport.disconnect();
+      return [];
+    }
+
     _activeTransport = transport;
     _sessionClock
       ..reset()
@@ -107,19 +137,42 @@ class DrivingSessionService {
     _sensors.start(
       mode: settings.sensorMode,
       onAccelerometer: (x, y, z) {
-        _currentAngle = _steeringStrategy.computeFromAccelerometer(x, y, z);
-        if (settings.sensorMode == SensorMode.accelerometer) {
-          _attemptSend();
+        final angle = _steeringStrategy.computeFromAccelerometer(x, y, z);
+        if (_activeSensorMode == SensorMode.accelerometer) {
+          _applySteeringAngle(angle);
         }
       },
       onGyroscope: (zRate, dtSeconds) {
-        _currentAngle =
+        final angle =
             _steeringStrategy.computeFromGyroscope(zRate, dtSeconds);
-        _attemptSend();
+        _applySteeringAngle(angle);
+      },
+      onQuaternion: (x, y, z, w) {
+        final angle = _steeringStrategy.computeFromQuaternion(x, y, z, w);
+        _applySteeringAngle(angle);
+      },
+      onQuaternionUnavailable: () {
+        _activeSensorMode = SensorMode.fusion;
+        _steeringStrategy = ComplementaryFusionStrategy(
+          maxRotationDegrees: _maxRotationDegrees,
+        );
       },
     );
 
     return elements;
+  }
+
+  void _applySteeringAngle(double rawAngle) {
+    _currentAngle = _invertSteering ? -rawAngle : rawAngle;
+    _onSteeringAngleChanged?.call(_currentAngle);
+    _attemptSend();
+  }
+
+  void recenterSteering() {
+    _steeringStrategy.recenter();
+    _currentAngle = 0.0;
+    _onSteeringAngleChanged?.call(0.0);
+    _attemptSend(force: true);
   }
 
   void setButton(int bindIndex, bool isPressed) {
@@ -157,6 +210,8 @@ class DrivingSessionService {
     _activeTransport = null;
     _onTelemetry = null;
     _onPingUpdated = null;
+    _onSteeringAngleChanged = null;
+    unawaited(_display.setKeepScreenOn(false));
   }
 
   void _sendHeartbeat() {
@@ -186,18 +241,20 @@ class DrivingSessionService {
     }
   }
 
-  void _attemptSend() {
+  void _attemptSend({bool force = false}) {
     final transport = _activeTransport;
     if (_disposed || transport == null) return;
 
-    final angleChanged = (_currentAngle - _lastSentAngle).abs() > 0.15;
-    final buttonsChanged = _buttonsState != _lastSentButtons;
-    final pedalsChanged = _throttleVal != _lastSentThrottle ||
-        _brakeVal != _lastSentBrake ||
-        _clutchVal != _lastSentClutch;
+    if (!force) {
+      final angleChanged = (_currentAngle - _lastSentAngle).abs() > 0.15;
+      final buttonsChanged = _buttonsState != _lastSentButtons;
+      final pedalsChanged = _throttleVal != _lastSentThrottle ||
+          _brakeVal != _lastSentBrake ||
+          _clutchVal != _lastSentClutch;
 
-    if (!(angleChanged || buttonsChanged || pedalsChanged)) return;
-    if (_networkThrottle.elapsedMilliseconds < 4) return;
+      if (!(angleChanged || buttonsChanged || pedalsChanged)) return;
+      if (_networkThrottle.elapsedMilliseconds < 4) return;
+    }
 
     _sequence = (_sequence + 1) & 0xFFFFFFFF;
     final packet = VWheelPacketCodec.encodeInputV2(

@@ -14,6 +14,10 @@ public interface IWheelServerUseCase : IDisposable
 
     SessionSnapshot GetSnapshot();
 
+    AxisCalibration GetCalibration();
+
+    void UpdateCalibration(AxisCalibration calibration);
+
     void ToggleLanguage();
 
     string GetText(string key);

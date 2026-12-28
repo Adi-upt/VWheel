@@ -11,6 +11,7 @@ import 'package:vwheel_mobile/domain/models/wheel_input_state.dart';
 import 'package:vwheel_mobile/domain/states/connection_state.dart';
 import 'package:vwheel_mobile/domain/strategies/haptic_pulse_strategy.dart';
 import 'package:vwheel_mobile/domain/strategies/steering_strategy.dart';
+import 'package:vwheel_mobile/presentation/widgets/driving_control_element.dart';
 import 'package:vwheel_mobile/presentation/widgets/telemetry_dashboard_widget.dart';
 
 void main() {
@@ -37,6 +38,61 @@ void main() {
       final blended = strategy.computeFromGyroscope(0.0, 0.01);
       expect(blended, closeTo(13.5, 0.01));
     });
+
+    test('GyroscopeStrategy supports 900 degree lock-to-lock and recenter', () {
+      final strategy = GyroscopeSteeringStrategy(maxRotationDegrees: 900.0);
+      strategy.computeFromGyroscope(pi * 2, 1.0); // 360 deg
+      expect(strategy.currentAngle, closeTo(360.0, 0.01));
+
+      strategy.computeFromGyroscope(pi, 1.0); // 540 deg -> clamped to 450
+      expect(strategy.currentAngle, closeTo(450.0, 0.01));
+
+      strategy.recenter();
+      expect(strategy.currentAngle, 0.0);
+    });
+
+    test('QuaternionSteeringStrategy captures reference, unwraps past 180, handles double cover, and recenters', () {
+      final strategy = QuaternionSteeringStrategy(maxRotationDegrees: 900.0);
+
+      // Non-finite and zero quaternions ignored safely.
+      expect(strategy.computeFromQuaternion(double.nan, 0, 0, 1), 0.0);
+      expect(strategy.computeFromQuaternion(0, 0, 0, 0), 0.0);
+
+      List<double> qz(double deg) {
+        final half = deg * pi / 360.0;
+        return [0.0, 0.0, sin(half), cos(half)];
+      }
+
+      // First valid sample establishes reference at 0 deg.
+      var q = qz(0);
+      expect(strategy.computeFromQuaternion(q[0], q[1], q[2], q[3]), 0.0);
+
+      // Step up past +180 deg to +450 deg in 60-deg increments.
+      for (final deg in [60.0, 120.0, 180.0, 240.0, 300.0, 360.0, 420.0]) {
+        q = qz(deg);
+        expect(
+          strategy.computeFromQuaternion(q[0], q[1], q[2], q[3]),
+          closeTo(deg, 0.05),
+        );
+      }
+
+      // Double-cover sign flip (-q == q) must remain continuous at +420 deg.
+      q = qz(420.0);
+      expect(
+        strategy.computeFromQuaternion(-q[0], -q[1], -q[2], -q[3]),
+        closeTo(420.0, 0.05),
+      );
+
+      // Exceeding half-lock (450 deg) clamps cleanly.
+      q = qz(480.0);
+      expect(strategy.computeFromQuaternion(q[0], q[1], q[2], q[3]), closeTo(450.0, 0.05));
+
+      // Recenter uses last sample as new zero.
+      strategy.recenter();
+      expect(strategy.currentAngle, 0.0);
+      q = qz(480.0);
+      expect(strategy.computeFromQuaternion(q[0], q[1], q[2], q[3]), closeTo(0.0, 0.05));
+    });
   });
 
   group('AppConnectionState', () {
@@ -58,8 +114,8 @@ void main() {
   });
 
   group('VWheelElement', () {
-    test('JSON roundtrip preserves fields and handles int coordinates', () {
-      final decoded = VWheelElement.fromJson({
+    test('JSON roundtrip preserves normalized fields and auto-detects legacy pixel layouts', () {
+      final legacy = VWheelElement.fromJson({
         'id': 'btn1',
         'type': 'button',
         'x': 120,
@@ -70,14 +126,33 @@ void main() {
         'bindIndex': 5,
       });
 
-      final json = decoded.toJson();
-      expect(json['id'], 'btn1');
-      expect(json['x'], 120.0);
-      expect(json['y'], 45.0);
-      expect(json['width'], 90.0);
-      expect(json['height'], 60.0);
-      expect(json['text'], 'UPSHIFT');
-      expect(json['bindIndex'], 5);
+      expect(legacy.isNormalized, isFalse);
+      final normalized = legacy.toNormalized(800, 400);
+      expect(normalized.isNormalized, isTrue);
+      expect(normalized.x, closeTo(120 / 800, 0.0001));
+      expect(normalized.y, closeTo(45 / 400, 0.0001));
+      expect(normalized.width, closeTo(90 / 800, 0.0001));
+      expect(normalized.height, closeTo(60 / 400, 0.0001));
+
+      final json = normalized.toJson();
+      expect(json['normalized'], isTrue);
+      final restored = VWheelElement.fromJson(json);
+      expect(restored.isNormalized, isTrue);
+      expect(restored.text, 'UPSHIFT');
+      expect(restored.bindIndex, 5);
+
+      final oversize = VWheelElement(
+        id: 'big',
+        type: 'button',
+        x: 0.9,
+        y: 0.9,
+        width: 1.5,
+        height: 0.01,
+      )..clampNormalized();
+      expect(oversize.width, 1.0);
+      expect(oversize.height, VWheelElement.minNormalizedHeight);
+      expect(oversize.x, 0.0);
+      expect(oversize.y, closeTo(0.9, 0.0001));
     });
   });
 
@@ -215,5 +290,96 @@ void main() {
       expect(afterCooldown, isNotNull);
       expect(afterCooldown!.durationMs, 40);
     });
+  });
+
+  testWidgets('DrivingControlElement supports simultaneous raw multi-touch', (tester) async {
+    bool buttonState = false;
+    double pedalValue = 0.0;
+    final buttonNotifier = ValueNotifier<bool>(false);
+    final sliderNotifier = ValueNotifier<double>(0.0);
+    addTearDown(buttonNotifier.dispose);
+    addTearDown(sliderNotifier.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              Positioned(
+                left: 20,
+                top: 20,
+                child: DrivingControlElement(
+                  element: VWheelElement(
+                    id: 'shift',
+                    type: 'button',
+                    x: 0.02,
+                    y: 0.05,
+                    width: 0.15,
+                    height: 0.25,
+                    text: 'SHIFT',
+                  ),
+                  width: 100,
+                  height: 100,
+                  buttonNotifier: buttonNotifier,
+                  sliderNotifier: null,
+                  onButtonChanged: (p) {
+                    buttonState = p;
+                    buttonNotifier.value = p;
+                  },
+                  onSliderChanged: (_) {},
+                  onSliderReleased: () {},
+                ),
+              ),
+              Positioned(
+                left: 200,
+                top: 20,
+                child: DrivingControlElement(
+                  element: VWheelElement(
+                    id: 'gas',
+                    type: 'slider',
+                    x: 0.25,
+                    y: 0.05,
+                    width: 0.15,
+                    height: 0.50,
+                    text: 'GAS',
+                  ),
+                  width: 100,
+                  height: 200,
+                  buttonNotifier: null,
+                  sliderNotifier: sliderNotifier,
+                  onButtonChanged: (_) {},
+                  onSliderChanged: (v) {
+                    pedalValue = v;
+                    sliderNotifier.value = v;
+                  },
+                  onSliderReleased: () {
+                    pedalValue = 0.0;
+                    sliderNotifier.value = 0.0;
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final shiftGesture = await tester.startGesture(const Offset(70, 70), pointer: 1);
+    expect(buttonState, isTrue);
+
+    final gasGesture = await tester.startGesture(const Offset(250, 120), pointer: 2);
+    expect(pedalValue, closeTo(0.5, 0.02));
+    expect(buttonState, isTrue);
+
+    await gasGesture.moveTo(const Offset(250, 40));
+    expect(pedalValue, closeTo(0.9, 0.02));
+    expect(buttonState, isTrue);
+
+    await shiftGesture.up();
+    expect(buttonState, isFalse);
+    expect(pedalValue, closeTo(0.9, 0.02));
+
+    await gasGesture.up();
+    expect(pedalValue, 0.0);
   });
 }

@@ -15,6 +15,8 @@ class SharedPrefsStorageAdapter implements StoragePort {
   static const String _keyConnMode = 'vwheel_conn_mode';
   static const String _keyActiveSlot = 'vwheel_active_slot';
   static const String _keySensorMode = 'vwheel_sensor_mode';
+  static const String _keyMaxRotation = 'vwheel_max_rotation';
+  static const String _keyInvertSteering = 'vwheel_invert_steering';
   static String _layoutKey(int slot) => 'vwheel_layout_$slot';
 
   @override
@@ -30,7 +32,11 @@ class SharedPrefsStorageAdapter implements StoragePort {
       language: prefs.getString(_keyLang) ?? 'en',
       connectionMode: connectionMode,
       activeSlot: prefs.getInt(_keyActiveSlot) ?? 1,
-      sensorMode: SensorMode.fromCode(prefs.getInt(_keySensorMode) ?? 2),
+      sensorMode: SensorMode.fromCode(
+        prefs.getInt(_keySensorMode) ?? SensorMode.gameRotation3d.code,
+      ),
+      maxRotationDegrees: prefs.getDouble(_keyMaxRotation) ?? 360.0,
+      invertSteering: prefs.getBool(_keyInvertSteering) ?? false,
     );
   }
 
@@ -38,9 +44,14 @@ class SharedPrefsStorageAdapter implements StoragePort {
   Future<void> saveSettings(AppSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyConnMode, settings.connectionMode.code);
-    await prefs.setBool(_keyLegacyUsb, settings.connectionMode == ConnectionMode.usb);
+    await prefs.setBool(
+      _keyLegacyUsb,
+      settings.connectionMode == ConnectionMode.usb,
+    );
     await prefs.setString(_keyLang, settings.language);
     await prefs.setInt(_keySensorMode, settings.sensorMode.code);
+    await prefs.setDouble(_keyMaxRotation, settings.maxRotationDegrees);
+    await prefs.setBool(_keyInvertSteering, settings.invertSteering);
   }
 
   @override

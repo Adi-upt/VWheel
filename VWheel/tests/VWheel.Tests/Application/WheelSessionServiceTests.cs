@@ -235,6 +235,40 @@ public class WheelSessionServiceTests
         Assert.Equal("es", configRepo.SavedConfig?.Language);
     }
 
+    [Fact]
+    public void UpdateCalibration_PersistsConfig_AndActivatesGammaAndDeadzoneStrategy()
+    {
+        var controller = new FakeController();
+        var transport = new FakeTransport();
+        var configRepo = new FakeConfigRepository();
+        using var service = new WheelSessionService(
+            controller,
+            transport,
+            new FakeBeacon(),
+            configRepo,
+            new FakeLocalization(),
+            new LinearSteeringStrategy());
+
+        Assert.True(service.Start(out _));
+
+        var cal = new AxisCalibration(MaxRotationDegrees: 900f, DeadzoneDegrees: 2f, Gamma: 1.5f);
+        service.UpdateCalibration(cal);
+
+        Assert.Equal(cal, service.GetCalibration());
+        Assert.Equal(cal, configRepo.SavedConfig?.Calibration);
+
+        byte[] packet = new byte[VWheelPacketCodec.InputV2Size];
+        // Angle inside deadzone -> center 16384
+        VWheelPacketCodec.EncodeInputV2(1U, new WheelInputState(1.5f, 0, 0, 0, 0, 0), packet);
+        transport.EmitPacket(packet, "192.168.1.50:54321", "UDP (Wi-Fi/LAN)");
+        Assert.Equal(16384, controller.LastSteeringAxisValue);
+
+        // Angle at +450 deg (half of 900 lock) -> max axis 32767
+        VWheelPacketCodec.EncodeInputV2(2U, new WheelInputState(450f, 0, 0, 0, 0, 0), packet);
+        transport.EmitPacket(packet, "192.168.1.50:54321", "UDP (Wi-Fi/LAN)");
+        Assert.Equal(32767, controller.LastSteeringAxisValue);
+    }
+
     private static byte[] BuildInputV1Packet(float angle, ushort throttle, ushort brake, ushort clutch, uint buttons)
     {
         byte[] packet = new byte[VWheelPacketCodec.InputV1Size];
@@ -252,6 +286,7 @@ public class WheelSessionServiceTests
         public int RelinquishCalls { get; private set; }
         public int ApplyCalls { get; private set; }
         public int IsFfbSupportedCalls { get; private set; }
+        public int LastSteeringAxisValue { get; private set; }
 
         public event Action<HapticSignal>? FfbReceived;
 
@@ -273,7 +308,11 @@ public class WheelSessionServiceTests
 
         public void Relinquish(uint deviceId) => RelinquishCalls++;
 
-        public void ApplyInput(uint deviceId, int steeringAxisValue, WheelInputState state) => ApplyCalls++;
+        public void ApplyInput(uint deviceId, int steeringAxisValue, WheelInputState state)
+        {
+            ApplyCalls++;
+            LastSteeringAxisValue = steeringAxisValue;
+        }
 
         public void RaiseFfb(HapticSignal signal) => FfbReceived?.Invoke(signal);
 

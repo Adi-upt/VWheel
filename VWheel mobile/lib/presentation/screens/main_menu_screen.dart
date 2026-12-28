@@ -43,6 +43,13 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
     ConnectionMode tempConnMode = current.connectionMode;
     String tempLang = widget.localization.currentLanguage;
     SensorMode tempSensor = current.sensorMode;
+    double tempMaxRotation = current.maxRotationDegrees;
+    bool tempInvertSteering = current.invertSteering;
+
+    const rotationOptions = <double>[180, 270, 360, 540, 720, 900, 1080];
+    if (!rotationOptions.contains(tempMaxRotation)) {
+      tempMaxRotation = 360.0;
+    }
 
     showDialog(
       context: context,
@@ -51,86 +58,173 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
           builder: (context, setDialogState) {
             return AlertDialog(
               title: Text(widget.localization.get('conn_settings')),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<String>(
-                    decoration: InputDecoration(
-                      labelText: widget.localization.get('language'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: widget.localization.get('language'),
+                      ),
+                      initialValue: tempLang,
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'en',
+                          child: Text(
+                            'English',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'es',
+                          child: Text(
+                            'Español',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) {
+                          setDialogState(() => tempLang = val);
+                        }
+                      },
                     ),
-                    initialValue: tempLang,
-                    items: const [
-                      DropdownMenuItem(value: 'en', child: Text('English')),
-                      DropdownMenuItem(value: 'es', child: Text('Español')),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) {
-                        setDialogState(() => tempLang = val);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 15),
-                  DropdownButtonFormField<SensorMode>(
-                    decoration: InputDecoration(
-                      labelText: widget.localization.get('sensor_mode'),
+                    const SizedBox(height: 15),
+                    DropdownButtonFormField<SensorMode>(
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: widget.localization.get('sensor_mode'),
+                      ),
+                      initialValue: tempSensor,
+                      items: [
+                        DropdownMenuItem(
+                          value: SensorMode.gameRotation3d,
+                          child: Text(
+                            widget.localization.get('sensor_3d'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: SensorMode.fusion,
+                          child: Text(
+                            widget.localization.get('sensor_fusion'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: SensorMode.gyroscope,
+                          child: Text(
+                            widget.localization.get('sensor_gyro'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: SensorMode.accelerometer,
+                          child: Text(
+                            widget.localization.get('sensor_accel'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) {
+                          setDialogState(() => tempSensor = val);
+                        }
+                      },
                     ),
-                    initialValue: tempSensor,
-                    items: [
-                      DropdownMenuItem(
-                        value: SensorMode.accelerometer,
-                        child: Text(widget.localization.get('sensor_accel')),
+                    const SizedBox(height: 15),
+                    DropdownButtonFormField<double>(
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: widget.localization.get('steering_lock'),
                       ),
-                      DropdownMenuItem(
-                        value: SensorMode.gyroscope,
-                        child: Text(widget.localization.get('sensor_gyro')),
-                      ),
-                      DropdownMenuItem(
-                        value: SensorMode.fusion,
-                        child: Text(widget.localization.get('sensor_fusion')),
-                      ),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) {
-                        setDialogState(() => tempSensor = val);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 15),
-                  DropdownButtonFormField<ConnectionMode>(
-                    decoration: InputDecoration(
-                      labelText: widget.localization.get('conn_mode'),
+                      initialValue: tempMaxRotation,
+                      items: rotationOptions
+                          .map(
+                            (deg) => DropdownMenuItem<double>(
+                              value: deg,
+                              child: Text(
+                                '${deg.round()}°',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) {
+                        if (val != null) {
+                          setDialogState(() => tempMaxRotation = val);
+                        }
+                      },
                     ),
-                    initialValue: tempConnMode,
-                    items: [
-                      DropdownMenuItem(
-                        value: ConnectionMode.auto,
-                        child: Text(widget.localization.get('conn_auto')),
-                      ),
-                      DropdownMenuItem(
-                        value: ConnectionMode.wifi,
-                        child: Text(widget.localization.get('conn_wifi')),
-                      ),
-                      DropdownMenuItem(
-                        value: ConnectionMode.usb,
-                        child: Text(widget.localization.get('conn_usb')),
-                      ),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) {
-                        setDialogState(() => tempConnMode = val);
-                      }
-                    },
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12.0),
-                    child: Text(
-                      widget.localization.get('wifi_hint'),
-                      style:
-                          const TextStyle(fontSize: 12, color: Colors.white54),
-                      textAlign: TextAlign.center,
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(widget.localization.get('invert_steering')),
+                      value: tempInvertSteering,
+                      onChanged: (val) {
+                        setDialogState(() => tempInvertSteering = val);
+                      },
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<ConnectionMode>(
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: widget.localization.get('conn_mode'),
+                      ),
+                      initialValue: tempConnMode,
+                      items: [
+                        DropdownMenuItem(
+                          value: ConnectionMode.auto,
+                          child: Text(
+                            widget.localization.get('conn_auto'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: ConnectionMode.wifi,
+                          child: Text(
+                            widget.localization.get('conn_wifi'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: ConnectionMode.usb,
+                          child: Text(
+                            widget.localization.get('conn_usb'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) {
+                          setDialogState(() => tempConnMode = val);
+                        }
+                      },
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12.0),
+                      child: Text(
+                        widget.localization.get('wifi_hint'),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.white54,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               actions: [
                 TextButton(
@@ -143,6 +237,8 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                       connectionMode: tempConnMode,
                       language: tempLang,
                       sensorMode: tempSensor,
+                      maxRotationDegrees: tempMaxRotation,
+                      invertSteering: tempInvertSteering,
                     );
                     Navigator.pop(context);
                   },

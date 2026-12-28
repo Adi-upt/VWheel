@@ -31,6 +31,7 @@ class _DrivingScreenState extends State<DrivingScreen> {
   final ValueNotifier<TelemetryFrame> _telemetryNotifier =
       ValueNotifier<TelemetryFrame>(const TelemetryFrame());
   final ValueNotifier<int?> _pingNotifier = ValueNotifier<int?>(null);
+  final ValueNotifier<int> _angleDegNotifier = ValueNotifier<int>(0);
 
   ConnectionMode _activeMode = ConnectionMode.wifi;
   bool _initialized = false;
@@ -71,6 +72,12 @@ class _DrivingScreenState extends State<DrivingScreen> {
       onPingUpdated: (pingMs) {
         if (mounted) _pingNotifier.value = pingMs;
       },
+      onSteeringAngleChanged: (angle) {
+        final rounded = angle.round();
+        if (mounted && _angleDegNotifier.value != rounded) {
+          _angleDegNotifier.value = rounded;
+        }
+      },
     );
     if (!mounted) return;
 
@@ -92,6 +99,7 @@ class _DrivingScreenState extends State<DrivingScreen> {
     widget.sessionService.dispose();
     _telemetryNotifier.dispose();
     _pingNotifier.dispose();
+    _angleDegNotifier.dispose();
     for (final notifier in _sliderNotifiers.values) {
       notifier.dispose();
     }
@@ -149,85 +157,146 @@ class _DrivingScreenState extends State<DrivingScreen> {
         }
       },
       child: Scaffold(
-        body: Stack(
-          children: [
-            ...uiElements.map((element) {
-              if (element.type == 'telemetry') {
-                return Positioned(
-                  left: element.x,
-                  top: element.y,
-                  child: ValueListenableBuilder<TelemetryFrame>(
-                    valueListenable: _telemetryNotifier,
-                    builder: (context, frame, _) {
-                      return TelemetryDashboardWidget(
-                        width: element.width,
-                        height: element.height,
-                        frame: frame,
-                      );
-                    },
-                  ),
-                );
-              }
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final canvasW = constraints.maxWidth;
+            final canvasH = constraints.maxHeight;
 
-              return Positioned(
-                left: element.x,
-                top: element.y,
-                child: DrivingControlElement(
-                  element: element,
-                  buttonNotifier: _buttonNotifiers[element.id],
-                  sliderNotifier: _sliderNotifiers[element.id],
-                  onButtonChanged: (pressed) {
-                    _buttonNotifiers[element.id]?.value = pressed;
-                    widget.sessionService.setButton(element.bindIndex, pressed);
-                  },
-                  onSliderChanged: (percent) {
-                    _sliderNotifiers[element.id]?.value = percent;
-                    widget.sessionService
-                        .setAxisPercent(element.bindIndex, percent);
-                  },
-                  onSliderReleased: () {
-                    _sliderNotifiers[element.id]?.value = 0.0;
-                    widget.sessionService.releaseAxis(element.bindIndex);
-                  },
-                ),
-              );
-            }),
-            Positioned(
-              top: 8,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: Center(
-                  child: ValueListenableBuilder<int?>(
-                    valueListenable: _pingNotifier,
-                    builder: (context, pingMs, _) {
-                      final text = pingMs == null
-                          ? linkLabel
-                          : '$linkLabel • ${pingMs}ms';
-                      return Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black54,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          text,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Colors.white60,
-                            fontFamily: 'monospace',
+            return Stack(
+              children: [
+                ...uiElements.map((element) {
+                  final rect = element.toPixels(canvasW, canvasH);
+
+                  if (element.type == 'telemetry') {
+                    return Positioned(
+                      left: rect.left,
+                      top: rect.top,
+                      child: ValueListenableBuilder<TelemetryFrame>(
+                        valueListenable: _telemetryNotifier,
+                        builder: (context, frame, _) {
+                          return TelemetryDashboardWidget(
+                            width: rect.width,
+                            height: rect.height,
+                            frame: frame,
+                          );
+                        },
+                      ),
+                    );
+                  }
+
+                  return Positioned(
+                    left: rect.left,
+                    top: rect.top,
+                    child: DrivingControlElement(
+                      element: element,
+                      width: rect.width,
+                      height: rect.height,
+                      buttonNotifier: _buttonNotifiers[element.id],
+                      sliderNotifier: _sliderNotifiers[element.id],
+                      onButtonChanged: (pressed) {
+                        _buttonNotifiers[element.id]?.value = pressed;
+                        widget.sessionService
+                            .setButton(element.bindIndex, pressed);
+                      },
+                      onSliderChanged: (percent) {
+                        _sliderNotifiers[element.id]?.value = percent;
+                        widget.sessionService
+                            .setAxisPercent(element.bindIndex, percent);
+                      },
+                      onSliderReleased: () {
+                        _sliderNotifiers[element.id]?.value = 0.0;
+                        widget.sessionService.releaseAxis(element.bindIndex);
+                      },
+                    ),
+                  );
+                }),
+                Positioned(
+                  top: 8,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IgnorePointer(
+                          child: ValueListenableBuilder<int?>(
+                            valueListenable: _pingNotifier,
+                            builder: (context, pingMs, _) {
+                              return ValueListenableBuilder<int>(
+                                valueListenable: _angleDegNotifier,
+                                builder: (context, angleDeg, _) {
+                                  final linkPart = pingMs == null
+                                      ? linkLabel
+                                      : '$linkLabel • ${pingMs}ms';
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black54,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      '$linkPart | $angleDeg°',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.white60,
+                                        fontFamily: 'monospace',
+                                      ),
+                                    ),
+                                  );
+                                },
+                              );
+                            },
                           ),
                         ),
-                      );
-                    },
+                        const SizedBox(width: 8),
+                        Listener(
+                          behavior: HitTestBehavior.opaque,
+                          onPointerDown: (_) =>
+                              widget.sessionService.recenterSteering(),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: Colors.cyanAccent.withValues(alpha: 0.45),
+                                width: 1,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.center_focus_strong,
+                                  size: 13,
+                                  color: Colors.cyanAccent,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  widget.localization.get('recenter'),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.cyanAccent,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         ),
       ),
     );

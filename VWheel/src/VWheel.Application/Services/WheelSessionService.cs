@@ -26,6 +26,7 @@ public sealed class WheelSessionService : IWheelServerUseCase
     private readonly IConfigRepositoryPort _configRepository;
     private readonly ILocalizationPort _localization;
     private readonly ISteeringCurveStrategy _steeringStrategy;
+    private readonly ISteeringCurveStrategy _gammaStrategy;
     private readonly IReadOnlyList<ITelemetryProviderPort> _telemetryProviders;
     private readonly Func<DateTime> _utcNow;
 
@@ -67,7 +68,8 @@ public sealed class WheelSessionService : IWheelServerUseCase
         ILocalizationPort localization,
         ISteeringCurveStrategy steeringStrategy,
         Func<DateTime>? utcNow = null,
-        IReadOnlyList<ITelemetryProviderPort>? telemetryProviders = null)
+        IReadOnlyList<ITelemetryProviderPort>? telemetryProviders = null,
+        ISteeringCurveStrategy? gammaStrategy = null)
     {
         _controller = controller;
         _transport = transport;
@@ -75,6 +77,7 @@ public sealed class WheelSessionService : IWheelServerUseCase
         _configRepository = configRepository;
         _localization = localization;
         _steeringStrategy = steeringStrategy;
+        _gammaStrategy = gammaStrategy ?? new GammaSteeringStrategy();
         _telemetryProviders = telemetryProviders ?? [];
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
 
@@ -208,6 +211,37 @@ public sealed class WheelSessionService : IWheelServerUseCase
         LastFfbIntensity = (byte)Volatile.Read(ref _lastFfbIntensity)
     };
 
+    public AxisCalibration GetCalibration()
+    {
+        lock (_stateLock)
+        {
+            return _config.EffectiveCalibration;
+        }
+    }
+
+    public void UpdateCalibration(AxisCalibration calibration)
+    {
+        var sanitized = new AxisCalibration(
+            MaxRotationDegrees: Math.Clamp(
+                float.IsFinite(calibration.MaxRotationDegrees) ? calibration.MaxRotationDegrees : 360f,
+                90f,
+                1080f),
+            DeadzoneDegrees: Math.Clamp(
+                float.IsFinite(calibration.DeadzoneDegrees) ? calibration.DeadzoneDegrees : 0f,
+                0f,
+                30f),
+            Gamma: Math.Clamp(
+                float.IsFinite(calibration.Gamma) ? calibration.Gamma : 1.0f,
+                0.25f,
+                3.0f));
+
+        lock (_stateLock)
+        {
+            _config = _config with { Calibration = sanitized };
+            _configRepository.Save(_config);
+        }
+    }
+
     public void ToggleLanguage()
     {
         string nextLang = _localization.CurrentLanguage == "en" ? "es" : "en";
@@ -312,7 +346,17 @@ public sealed class WheelSessionService : IWheelServerUseCase
         Interlocked.Exchange(ref _lastPacketTicks, now.Ticks);
         Volatile.Write(ref _clientProtocolVersion, protocolVersion);
 
-        int steeringAxis = _steeringStrategy.MapAngleToAxis(input.SteeringAngle, _config.EffectiveCalibration);
+        AxisCalibration cal;
+        lock (_stateLock)
+        {
+            cal = _config.EffectiveCalibration;
+        }
+
+        ISteeringCurveStrategy activeCurve =
+            (cal.DeadzoneDegrees > 0.001f || MathF.Abs(cal.Gamma - 1.0f) > 0.001f)
+                ? _gammaStrategy
+                : _steeringStrategy;
+        int steeringAxis = activeCurve.MapAngleToAxis(input.SteeringAngle, cal);
 
         lock (_stateLock)
         {
