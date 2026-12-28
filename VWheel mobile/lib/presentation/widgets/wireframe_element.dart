@@ -1,0 +1,58 @@
+import 'package:flutter/material.dart';
+
+import '../../domain/models/vwheel_element.dart';
+
+class WireframeElement extends StatelessWidget {
+  const WireframeElement({
+    super.key,
+    required this.element,
+    this.isSelected = false,
+  });
+
+  final VWheelElement element;
+  final bool isSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: element.width,
+      height: element.height,
+      decoration: BoxDecoration(
+        color: Colors.transparent,
+        border: Border.all(
+          color: isSelected ? Colors.greenAccent : Colors.white38,
+          width: 2,
+        ),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Text(
+            element.text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: isSelected ? Colors.greenAccent : Colors.white54,
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+          ),
+          if (element.type == 'slider')
+            Positioned(
+              bottom: (element.height / 2) - 15,
+              child: Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? Colors.greenAccent.withValues(alpha: 0.5)
+                      : Colors.white24,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

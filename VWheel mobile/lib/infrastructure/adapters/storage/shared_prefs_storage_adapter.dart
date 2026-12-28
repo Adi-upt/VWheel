@@ -1,0 +1,66 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../application/ports/storage_port.dart';
+import '../../../domain/enums/sensor_mode.dart';
+import '../../../domain/models/app_settings.dart';
+import '../../../domain/models/vwheel_element.dart';
+
+class SharedPrefsStorageAdapter implements StoragePort {
+  static const String _keyLang = 'vwheel_lang';
+  static const String _keyUsb = 'vwheel_usb';
+  static const String _keyActiveSlot = 'vwheel_active_slot';
+  static const String _keySensorMode = 'vwheel_sensor_mode';
+  static String _layoutKey(int slot) => 'vwheel_layout_$slot';
+
+  @override
+  Future<AppSettings> loadSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    return AppSettings(
+      language: prefs.getString(_keyLang) ?? 'en',
+      isUsbMode: prefs.getBool(_keyUsb) ?? false,
+      activeSlot: prefs.getInt(_keyActiveSlot) ?? 1,
+      sensorMode: SensorMode.fromCode(prefs.getInt(_keySensorMode) ?? 2),
+    );
+  }
+
+  @override
+  Future<void> saveSettings(AppSettings settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyUsb, settings.isUsbMode);
+    await prefs.setString(_keyLang, settings.language);
+    await prefs.setInt(_keySensorMode, settings.sensorMode.code);
+  }
+
+  @override
+  Future<void> saveActiveSlot(int slot) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_keyActiveSlot, slot);
+  }
+
+  @override
+  Future<List<VWheelElement>> loadLayout(int slot) async {
+    final prefs = await SharedPreferences.getInstance();
+    final rawJson = prefs.getString(_layoutKey(slot));
+    if (rawJson == null) return [];
+
+    try {
+      final decoded = jsonDecode(rawJson) as List<dynamic>;
+      return decoded
+          .map((item) => VWheelElement.fromJson(item as Map<String, dynamic>))
+          .toList();
+    } catch (e) {
+      debugPrint('Error loading layout JSON: $e');
+      return [];
+    }
+  }
+
+  @override
+  Future<void> saveLayout(int slot, List<VWheelElement> elements) async {
+    final prefs = await SharedPreferences.getInstance();
+    final jsonLayout = jsonEncode(elements.map((e) => e.toJson()).toList());
+    await prefs.setString(_layoutKey(slot), jsonLayout);
+  }
+}

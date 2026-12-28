@@ -427,3 +427,18 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# VWheel distribution binaries & runtime files
+Instaladores/*.apk
+Instaladores/*.exe
+VWheel/*.exe
+**/.vs/
+**/bin/
+**/obj/
+vwheel_lang.txt
+
+# Flutter / Android build artifacts
+VWheel mobile/build/
+VWheel mobile/.dart_tool/
+VWheel mobile/android/.gradle/
+

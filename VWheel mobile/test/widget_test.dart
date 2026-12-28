@@ -1,30 +1,92 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vwheel_mobile/application/ports/discovery_port.dart';
+import 'package:vwheel_mobile/application/ports/haptics_port.dart';
+import 'package:vwheel_mobile/application/ports/sensor_source_port.dart';
+import 'package:vwheel_mobile/application/ports/storage_port.dart';
+import 'package:vwheel_mobile/application/ports/transport_port.dart';
+import 'package:vwheel_mobile/application/services/localization_service.dart';
+import 'package:vwheel_mobile/domain/enums/sensor_mode.dart';
+import 'package:vwheel_mobile/domain/models/app_settings.dart';
+import 'package:vwheel_mobile/domain/models/vwheel_element.dart';
+import 'package:vwheel_mobile/presentation/app.dart';
 
-import 'package:vwheel_mobile/main.dart';
+class _FakeStorage implements StoragePort {
+  @override
+  Future<AppSettings> loadSettings() async => const AppSettings();
+
+  @override
+  Future<void> saveSettings(AppSettings settings) async {}
+
+  @override
+  Future<void> saveActiveSlot(int slot) async {}
+
+  @override
+  Future<List<VWheelElement>> loadLayout(int slot) async => [];
+
+  @override
+  Future<void> saveLayout(int slot, List<VWheelElement> elements) async {}
+}
+
+class _FakeDiscovery implements DiscoveryPort {
+  @override
+  Future<void> start(void Function(String discoveredIp) onDiscovered) async {}
+
+  @override
+  void stop() {}
+}
+
+class _FakeTransport implements TransportPort {
+  @override
+  Future<void> connect(
+    String targetIp,
+    void Function(Uint8List packet) onInboundPacket,
+  ) async {}
+
+  @override
+  void send(Uint8List packet) {}
+
+  @override
+  void disconnect() {}
+}
+
+class _FakeSensors implements SensorSourcePort {
+  @override
+  void start({
+    required SensorMode mode,
+    required void Function(double x, double y, double z) onAccelerometer,
+    required void Function(double zRateRadPerSec, double dtSeconds) onGyroscope,
+  }) {}
+
+  @override
+  void stop() {}
+}
+
+class _FakeHaptics implements HapticsPort {
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  void triggerFfb(int intensity) {}
+}
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
-
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+  testWidgets('VWheelApp renders main menu cleanly', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      VWheelApp(
+        localization: LocalizationService(),
+        storage: _FakeStorage(),
+        discovery: _FakeDiscovery(),
+        transport: _FakeTransport(),
+        sensors: _FakeSensors(),
+        haptics: _FakeHaptics(),
+      ),
+    );
     await tester.pump();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('VWheel'), findsOneWidget);
+    expect(find.text('START DRIVING'), findsOneWidget);
+    expect(find.text('EDIT LAYOUT'), findsOneWidget);
   });
 }
