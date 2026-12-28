@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 abstract class TransportPort {
-  Future<void> connect(
+  Future<bool> connect(
     String targetIp,
     void Function(Uint8List packet) onInboundPacket,
   );

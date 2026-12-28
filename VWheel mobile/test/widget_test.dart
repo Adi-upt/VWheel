@@ -34,15 +34,19 @@ class _FakeDiscovery implements DiscoveryPort {
   Future<void> start(void Function(String discoveredIp) onDiscovered) async {}
 
   @override
+  Future<bool> probeUsbAdb() async => false;
+
+  @override
   void stop() {}
 }
 
 class _FakeTransport implements TransportPort {
   @override
-  Future<void> connect(
+  Future<bool> connect(
     String targetIp,
     void Function(Uint8List packet) onInboundPacket,
-  ) async {}
+  ) async =>
+      true;
 
   @override
   void send(Uint8List packet) {}
@@ -78,7 +82,8 @@ void main() {
         localization: LocalizationService(),
         storage: _FakeStorage(),
         discovery: _FakeDiscovery(),
-        transport: _FakeTransport(),
+        udpTransport: _FakeTransport(),
+        tcpTransport: _FakeTransport(),
         sensors: _FakeSensors(),
         haptics: _FakeHaptics(),
       ),

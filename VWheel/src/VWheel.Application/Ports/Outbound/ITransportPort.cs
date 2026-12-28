@@ -2,7 +2,7 @@ namespace VWheel.Application.Ports.Outbound;
 
 public interface ITransportPort : IDisposable
 {
-    void Start(Action<ReadOnlyMemory<byte>, string> onDatagramReceived);
+    bool Start(Action<ReadOnlyMemory<byte>, string, string> onPacketReceived);
 
     void Stop();
 

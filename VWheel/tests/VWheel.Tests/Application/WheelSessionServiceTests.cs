@@ -18,15 +18,13 @@ public class WheelSessionServiceTests
         var controller = new FakeController();
         var transport = new FakeTransport();
         var beacon = new FakeBeacon();
-        var configRepo = new FakeConfigRepository();
-        var localization = new FakeLocalization();
 
         using var service = new WheelSessionService(
             controller,
             transport,
             beacon,
-            configRepo,
-            localization,
+            new FakeConfigRepository(),
+            new FakeLocalization(),
             new LinearSteeringStrategy(),
             () => now);
 
@@ -35,19 +33,117 @@ public class WheelSessionServiceTests
         Assert.True(beacon.Started);
         Assert.Equal(SessionStatus.WaitingForClient, service.GetSnapshot().Status);
 
-        byte[] packet = BuildInputPacket(90f, 16000, 0, 0, 0b101U);
-        transport.EmitPacket(packet, "192.168.1.50:54321");
+        byte[] packet = BuildInputV1Packet(90f, 16000, 0, 0, 0b101U);
+        transport.EmitPacket(packet, "192.168.1.50:54321", "UDP (Wi-Fi/LAN)");
 
         Assert.Equal(1, controller.AcquireCalls);
         Assert.Equal(1, controller.ApplyCalls);
         Assert.Equal(SessionStatus.Connected, service.GetSnapshot().Status);
         Assert.Equal(90f, service.GetSnapshot().Input.SteeringAngle);
+        Assert.Equal("UDP (Wi-Fi/LAN)", service.GetSnapshot().TransportMode);
 
         now = now.AddSeconds(3);
         service.CheckTimeout();
 
         Assert.Equal(1, controller.RelinquishCalls);
         Assert.Equal(SessionStatus.Disconnected, service.GetSnapshot().Status);
+    }
+
+    [Fact]
+    public void HeartbeatV2_EchoesBack_AndKeepsSessionAlivePastTimeout()
+    {
+        DateTime now = new(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var controller = new FakeController();
+        var transport = new FakeTransport();
+
+        using var service = new WheelSessionService(
+            controller,
+            transport,
+            new FakeBeacon(),
+            new FakeConfigRepository(),
+            new FakeLocalization(),
+            new LinearSteeringStrategy(),
+            () => now);
+
+        Assert.True(service.Start(out _));
+
+        byte[] hb = new byte[VWheelPacketCodec.HeartbeatV2Size];
+        VWheelPacketCodec.EncodeHeartbeatV2(777U, hb);
+
+        transport.EmitPacket(hb, "127.0.0.1:50000", "TCP (USB ADB)");
+        Assert.Equal(SessionStatus.Connected, service.GetSnapshot().Status);
+        Assert.Single(transport.SentPayloads);
+        Assert.True(VWheelPacketCodec.TryDecodeHeartbeatV2(transport.SentPayloads[0], out uint echoedTs));
+        Assert.Equal(777U, echoedTs);
+
+        now = now.AddSeconds(1.5);
+        transport.EmitPacket(hb, "127.0.0.1:50000", "TCP (USB ADB)");
+        now = now.AddSeconds(1.5);
+        service.CheckTimeout();
+
+        Assert.Equal(SessionStatus.Connected, service.GetSnapshot().Status);
+        Assert.Equal(0, controller.RelinquishCalls);
+    }
+
+    [Fact]
+    public void InputPackets_DoNotPollIsFfbSupportedPerPacket()
+    {
+        var controller = new FakeController();
+        var transport = new FakeTransport();
+        using var service = new WheelSessionService(
+            controller,
+            transport,
+            new FakeBeacon(),
+            new FakeConfigRepository(),
+            new FakeLocalization(),
+            new LinearSteeringStrategy());
+
+        Assert.True(service.Start(out _));
+        int baselineFfbChecks = controller.IsFfbSupportedCalls;
+
+        byte[] packet = new byte[VWheelPacketCodec.InputV2Size];
+        for (uint i = 1; i <= 10; i++)
+        {
+            VWheelPacketCodec.EncodeInputV2(i, new WheelInputState(i, 0, 0, 0, 0, 0), packet);
+            transport.EmitPacket(packet, "192.168.1.50:54321", "UDP (Wi-Fi/LAN)");
+        }
+
+        // At most 1 check when acquiring vJoy on the first packet, never on subsequent packets.
+        Assert.InRange(controller.IsFfbSupportedCalls - baselineFfbChecks, 0, 1);
+    }
+
+    [Fact]
+    public void TelemetryProvider_UpdatesSnapshotAndSendsV2Packet()
+    {
+        var transport = new FakeTransport();
+        var raceRoom = new FakeTelemetryProvider("RaceRoom");
+        var simHub = new FakeTelemetryProvider("SimHub");
+
+        using var service = new WheelSessionService(
+            new FakeController(),
+            transport,
+            new FakeBeacon(),
+            new FakeConfigRepository(),
+            new FakeLocalization(),
+            new LinearSteeringStrategy(),
+            telemetryProviders: [raceRoom, simHub]);
+
+        Assert.True(service.Start(out _));
+
+        byte[] hb = new byte[VWheelPacketCodec.HeartbeatV2Size];
+        VWheelPacketCodec.EncodeHeartbeatV2(1U, hb);
+        transport.EmitPacket(hb, "192.168.1.21:54321", "UDP (Wi-Fi/LAN)");
+        transport.SentPayloads.Clear();
+
+        var rrFrame = new TelemetryFrame(6800, 8500, 8100, 192.5f, 3, 50, 0);
+        raceRoom.Emit(rrFrame);
+        simHub.Emit(new TelemetryFrame(1000, 8000, 7600, 20f, 1, 0, 0)); // Ignored while RaceRoom active.
+
+        Assert.Equal("RaceRoom", service.GetSnapshot().ActiveTelemetrySource);
+        Assert.Equal((ushort)6800, service.GetSnapshot().Telemetry.Rpm);
+        Assert.Single(transport.SentPayloads);
+        Assert.Equal(VWheelPacketCodec.TelemetryV2Size, transport.SentPayloads[0].Length);
+        Assert.Equal(VWheelPacketCodec.MsgTypeTelemetry, transport.SentPayloads[0][2]);
     }
 
     [Fact]
@@ -71,6 +167,53 @@ public class WheelSessionServiceTests
         controller.RaiseFfb(new HapticSignal(HapticSource.DirectInputConstant, 200));
         Assert.Single(transport.SentPayloads);
         Assert.Equal(new byte[] { 1, 200 }, transport.SentPayloads[0]);
+        Assert.Equal(1, service.GetSnapshot().FfbPacketsSent);
+        Assert.Equal((byte)200, service.GetSnapshot().LastFfbIntensity);
+    }
+
+    [Fact]
+    public void Start_WhenTransportFails_ReturnsPortInUseErrorAndStaysStopped()
+    {
+        var transport = new FakeTransport { StartResult = false };
+        var beacon = new FakeBeacon();
+        using var service = new WheelSessionService(
+            new FakeController(),
+            transport,
+            beacon,
+            new FakeConfigRepository(),
+            new FakeLocalization(),
+            new LinearSteeringStrategy());
+
+        Assert.False(service.Start(out string? errorKey));
+        Assert.Equal("port_in_use_err", errorKey);
+        Assert.False(service.IsRunning);
+        Assert.False(beacon.Started);
+    }
+
+    [Fact]
+    public void StaleTelemetry_IsClearedAfterTimeout()
+    {
+        DateTime now = new(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var raceRoom = new FakeTelemetryProvider("RaceRoom");
+        using var service = new WheelSessionService(
+            new FakeController(),
+            new FakeTransport(),
+            new FakeBeacon(),
+            new FakeConfigRepository(),
+            new FakeLocalization(),
+            new LinearSteeringStrategy(),
+            () => now,
+            telemetryProviders: [raceRoom]);
+
+        Assert.True(service.Start(out _));
+        raceRoom.Emit(new TelemetryFrame(5000, 8000, 7600, 140f, 3, 50, 0));
+        Assert.Equal("RaceRoom", service.GetSnapshot().ActiveTelemetrySource);
+
+        now = now.AddSeconds(4);
+        service.CheckTimeout();
+
+        Assert.Equal(string.Empty, service.GetSnapshot().ActiveTelemetrySource);
+        Assert.Equal((ushort)0, service.GetSnapshot().Telemetry.Rpm);
     }
 
     [Fact]
@@ -92,7 +235,7 @@ public class WheelSessionServiceTests
         Assert.Equal("es", configRepo.SavedConfig?.Language);
     }
 
-    private static byte[] BuildInputPacket(float angle, ushort throttle, ushort brake, ushort clutch, uint buttons)
+    private static byte[] BuildInputV1Packet(float angle, ushort throttle, ushort brake, ushort clutch, uint buttons)
     {
         byte[] packet = new byte[VWheelPacketCodec.InputV1Size];
         BinaryPrimitives.WriteSingleLittleEndian(packet.AsSpan(0, 4), angle);
@@ -108,11 +251,18 @@ public class WheelSessionServiceTests
         public int AcquireCalls { get; private set; }
         public int RelinquishCalls { get; private set; }
         public int ApplyCalls { get; private set; }
+        public int IsFfbSupportedCalls { get; private set; }
 
         public event Action<HapticSignal>? FfbReceived;
 
         public bool IsDriverEnabled() => true;
-        public bool IsFfbSupported(uint deviceId) => true;
+
+        public bool IsFfbSupported(uint deviceId)
+        {
+            IsFfbSupportedCalls++;
+            return true;
+        }
+
         public int GetButtonCount(uint deviceId) => 32;
 
         public bool Acquire(uint deviceId)
@@ -134,13 +284,20 @@ public class WheelSessionServiceTests
 
     private sealed class FakeTransport : ITransportPort
     {
-        private Action<ReadOnlyMemory<byte>, string>? _handler;
+        private Action<ReadOnlyMemory<byte>, string, string>? _handler;
+        public bool StartResult { get; set; } = true;
         public List<byte[]> SentPayloads { get; } = [];
 
-        public void Start(Action<ReadOnlyMemory<byte>, string> onDatagramReceived) => _handler = onDatagramReceived;
+        public bool Start(Action<ReadOnlyMemory<byte>, string, string> onPacketReceived)
+        {
+            if (!StartResult) return false;
+            _handler = onPacketReceived;
+            return true;
+        }
+
         public void Stop() => _handler = null;
         public void SendToActiveClient(ReadOnlyMemory<byte> payload) => SentPayloads.Add(payload.ToArray());
-        public void EmitPacket(byte[] payload, string ep) => _handler?.Invoke(payload, ep);
+        public void EmitPacket(byte[] payload, string ep, string mode) => _handler?.Invoke(payload, ep, mode);
         public void Dispose()
         {
         }
@@ -151,6 +308,19 @@ public class WheelSessionServiceTests
         public bool Started { get; private set; }
         public void Start() => Started = true;
         public void Stop() => Started = false;
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class FakeTelemetryProvider : ITelemetryProviderPort
+    {
+        private Action<TelemetryFrame>? _handler;
+        public FakeTelemetryProvider(string name) => Name = name;
+        public string Name { get; }
+        public void Start(Action<TelemetryFrame> onFrameReceived) => _handler = onFrameReceived;
+        public void Stop() => _handler = null;
+        public void Emit(TelemetryFrame frame) => _handler?.Invoke(frame);
         public void Dispose()
         {
         }

@@ -4,13 +4,15 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../application/ports/storage_port.dart';
+import '../../../domain/enums/connection_mode.dart';
 import '../../../domain/enums/sensor_mode.dart';
 import '../../../domain/models/app_settings.dart';
 import '../../../domain/models/vwheel_element.dart';
 
 class SharedPrefsStorageAdapter implements StoragePort {
   static const String _keyLang = 'vwheel_lang';
-  static const String _keyUsb = 'vwheel_usb';
+  static const String _keyLegacyUsb = 'vwheel_usb';
+  static const String _keyConnMode = 'vwheel_conn_mode';
   static const String _keyActiveSlot = 'vwheel_active_slot';
   static const String _keySensorMode = 'vwheel_sensor_mode';
   static String _layoutKey(int slot) => 'vwheel_layout_$slot';
@@ -18,9 +20,15 @@ class SharedPrefsStorageAdapter implements StoragePort {
   @override
   Future<AppSettings> loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
+    final savedMode = prefs.getString(_keyConnMode);
+    final legacyUsb = prefs.getBool(_keyLegacyUsb) ?? false;
+    final connectionMode = savedMode != null
+        ? ConnectionMode.fromCode(savedMode)
+        : (legacyUsb ? ConnectionMode.usb : ConnectionMode.auto);
+
     return AppSettings(
       language: prefs.getString(_keyLang) ?? 'en',
-      isUsbMode: prefs.getBool(_keyUsb) ?? false,
+      connectionMode: connectionMode,
       activeSlot: prefs.getInt(_keyActiveSlot) ?? 1,
       sensorMode: SensorMode.fromCode(prefs.getInt(_keySensorMode) ?? 2),
     );
@@ -29,7 +37,8 @@ class SharedPrefsStorageAdapter implements StoragePort {
   @override
   Future<void> saveSettings(AppSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_keyUsb, settings.isUsbMode);
+    await prefs.setString(_keyConnMode, settings.connectionMode.code);
+    await prefs.setBool(_keyLegacyUsb, settings.connectionMode == ConnectionMode.usb);
     await prefs.setString(_keyLang, settings.language);
     await prefs.setInt(_keySensorMode, settings.sensorMode.code);
   }

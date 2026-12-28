@@ -94,15 +94,27 @@ public sealed class VJoyControllerAdapter : IVirtualControllerPort
 
     public void ApplyInput(uint deviceId, int steeringAxisValue, WheelInputState state)
     {
-        VJoyNative.SetAxis(steeringAxisValue, deviceId, HidUsage.X);
-        VJoyNative.SetAxis(state.Throttle, deviceId, HidUsage.Y);
-        VJoyNative.SetAxis(state.Brake, deviceId, HidUsage.Z);
-        VJoyNative.SetAxis(state.Clutch, deviceId, HidUsage.Rx);
-
-        for (int i = 0; i < 32; i++)
+        try
         {
-            bool isPressed = (state.Buttons & (1U << i)) != 0;
-            VJoyNative.SetBtn(isPressed, deviceId, (byte)(i + 1));
+            var position = new JoystickPositionV2
+            {
+                bDevice = (byte)deviceId,
+                AxisX = steeringAxisValue,
+                AxisY = state.Throttle,
+                AxisZ = state.Brake,
+                AxisXRot = state.Clutch,
+                AxisYRot = state.Handbrake,
+                Buttons = state.Buttons,
+                bHats = 0xFFFFFFFF,
+                bHatsEx1 = 0xFFFFFFFF,
+                bHatsEx2 = 0xFFFFFFFF,
+                bHatsEx3 = 0xFFFFFFFF
+            };
+
+            VJoyNative.UpdateVJD(deviceId, ref position);
+        }
+        catch
+        {
         }
     }
 

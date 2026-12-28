@@ -2,6 +2,42 @@ using System.Runtime.InteropServices;
 
 namespace VWheel.Infrastructure.Adapters.Input.VJoy;
 
+[StructLayout(LayoutKind.Sequential)]
+internal struct JoystickPositionV2
+{
+    public byte bDevice;
+    public int Throttle;
+    public int Rudder;
+    public int Aileron;
+    public int AxisX;
+    public int AxisY;
+    public int AxisZ;
+    public int AxisXRot;
+    public int AxisYRot;
+    public int AxisZRot;
+    public int Slider;
+    public int Dial;
+    public int Wheel;
+    public int Accelerator;
+    public int Brake;
+    public int Clutch;
+    public int Steering;
+    public int AxisVX;
+    public int AxisVY;
+    public uint Buttons;
+    public uint bHats;
+    public uint bHatsEx1;
+    public uint bHatsEx2;
+    public uint bHatsEx3;
+    public uint ButtonsEx1;
+    public uint ButtonsEx2;
+    public uint ButtonsEx3;
+    public int AxisVZ;
+    public int AxisVBRX;
+    public int AxisVBRY;
+    public int AxisVBRZ;
+}
+
 [StructLayout(LayoutKind.Explicit)]
 internal struct FfbEffConstant
 {

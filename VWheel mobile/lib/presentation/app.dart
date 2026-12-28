@@ -18,7 +18,8 @@ class VWheelApp extends StatefulWidget {
     required this.localization,
     required this.storage,
     required this.discovery,
-    required this.transport,
+    required this.udpTransport,
+    required this.tcpTransport,
     required this.sensors,
     required this.haptics,
   });
@@ -26,7 +27,8 @@ class VWheelApp extends StatefulWidget {
   final LocalizationService localization;
   final StoragePort storage;
   final DiscoveryPort discovery;
-  final TransportPort transport;
+  final TransportPort udpTransport;
+  final TransportPort tcpTransport;
   final SensorSourcePort sensors;
   final HapticsPort haptics;
 
@@ -80,7 +82,8 @@ class _VWheelAppState extends State<VWheelApp> {
             '/play': (context) => DrivingScreen(
                   sessionService: DrivingSessionService(
                     storage: widget.storage,
-                    transport: widget.transport,
+                    udpTransport: widget.udpTransport,
+                    tcpTransport: widget.tcpTransport,
                     sensors: widget.sensors,
                     haptics: widget.haptics,
                   ),

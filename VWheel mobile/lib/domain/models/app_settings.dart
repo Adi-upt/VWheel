@@ -1,27 +1,28 @@
+import '../enums/connection_mode.dart';
 import '../enums/sensor_mode.dart';
 
 class AppSettings {
   const AppSettings({
     this.language = 'en',
-    this.isUsbMode = false,
+    this.connectionMode = ConnectionMode.auto,
     this.activeSlot = 1,
     this.sensorMode = SensorMode.fusion,
   });
 
   final String language;
-  final bool isUsbMode;
+  final ConnectionMode connectionMode;
   final int activeSlot;
   final SensorMode sensorMode;
 
   AppSettings copyWith({
     String? language,
-    bool? isUsbMode,
+    ConnectionMode? connectionMode,
     int? activeSlot,
     SensorMode? sensorMode,
   }) {
     return AppSettings(
       language: language ?? this.language,
-      isUsbMode: isUsbMode ?? this.isUsbMode,
+      connectionMode: connectionMode ?? this.connectionMode,
       activeSlot: activeSlot ?? this.activeSlot,
       sensorMode: sensorMode ?? this.sensorMode,
     );

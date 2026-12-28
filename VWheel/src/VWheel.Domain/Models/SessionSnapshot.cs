@@ -7,4 +7,11 @@ public sealed record SessionSnapshot(
     bool HasFfbSupport,
     WheelInputState Input,
     string RemoteEndpointLabel,
-    DateTime LastUpdateUtc);
+    DateTime LastUpdateUtc,
+    string TransportMode = "",
+    int PacketsPerSecond = 0,
+    double MaxPacketGapMs = 0.0,
+    string ActiveTelemetrySource = "",
+    TelemetryFrame Telemetry = default,
+    long FfbPacketsSent = 0,
+    byte LastFfbIntensity = 0);

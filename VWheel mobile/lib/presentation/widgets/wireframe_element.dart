@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/models/vwheel_element.dart';
+import 'telemetry_dashboard_widget.dart';
 
 class WireframeElement extends StatelessWidget {
   const WireframeElement({
@@ -14,6 +15,14 @@ class WireframeElement extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (element.type == 'telemetry') {
+      return TelemetryDashboardWidget.preview(
+        width: element.width,
+        height: element.height,
+        isSelected: isSelected,
+      );
+    }
+
     return Container(
       width: element.width,
       height: element.height,

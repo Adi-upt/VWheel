@@ -2,13 +2,20 @@ import 'package:flutter/services.dart';
 import 'package:vibration/vibration.dart';
 
 import '../../../application/ports/haptics_port.dart';
+import '../../../domain/strategies/haptic_pulse_strategy.dart';
 
 class VibrationHapticsAdapter implements HapticsPort {
+  VibrationHapticsAdapter({HapticPulseStrategy? pulseStrategy})
+      : _pulseStrategy = pulseStrategy ?? AdaptivePhoneHapticStrategy();
+
+  final HapticPulseStrategy _pulseStrategy;
   bool _hasCustomVibration = false;
-  int _lastVibrationTimeMs = 0;
+  bool _inFlight = false;
 
   @override
   Future<void> initialize() async {
+    _inFlight = false;
+    _pulseStrategy.reset();
     try {
       _hasCustomVibration = await Vibration.hasCustomVibrationsSupport();
     } catch (_) {
@@ -18,35 +25,34 @@ class VibrationHapticsAdapter implements HapticsPort {
 
   @override
   void triggerFfb(int intensity) {
-    if (intensity <= 0) return;
+    if (_inFlight) return;
 
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (now - _lastVibrationTimeMs < 15) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final pulse = _pulseStrategy.evaluate(intensity: intensity, nowMs: nowMs);
+    if (pulse == null) return;
 
     if (_hasCustomVibration) {
-      int duration;
-      int amplitude = intensity.clamp(1, 255);
-
-      if (intensity < 80) {
-        duration = 15;
-      } else if (intensity < 180) {
-        duration = 45;
-      } else {
-        duration = 120;
-        amplitude = 255;
-      }
-
-      Vibration.vibrate(duration: duration, amplitude: amplitude);
+      _inFlight = true;
+      Vibration.vibrate(
+        duration: pulse.durationMs,
+        amplitude: pulse.amplitude,
+      ).catchError((Object _) {
+        _triggerFallbackImpact(intensity);
+      }).whenComplete(() {
+        _inFlight = false;
+      });
     } else {
-      if (intensity > 180) {
-        HapticFeedback.heavyImpact();
-      } else if (intensity > 90) {
-        HapticFeedback.mediumImpact();
-      } else {
-        HapticFeedback.lightImpact();
-      }
+      _triggerFallbackImpact(intensity);
     }
+  }
 
-    _lastVibrationTimeMs = now;
+  void _triggerFallbackImpact(int intensity) {
+    if (intensity > 180) {
+      HapticFeedback.heavyImpact();
+    } else if (intensity > 90) {
+      HapticFeedback.mediumImpact();
+    } else {
+      HapticFeedback.lightImpact();
+    }
   }
 }

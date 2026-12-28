@@ -120,7 +120,7 @@ class _EditorScreenState extends State<EditorScreen> {
           ],
         );
       },
-    );
+    ).whenComplete(importCtrl.dispose);
   }
 
   void _addElement(String type) {
@@ -130,8 +130,8 @@ class _EditorScreenState extends State<EditorScreen> {
         type: type,
         x: 200,
         y: 100,
-        width: 80,
-        height: type == 'slider' ? 200 : 80,
+        width: type == 'telemetry' ? 280 : 80,
+        height: type == 'telemetry' ? 130 : (type == 'slider' ? 200 : 80),
         text: type == 'button' ? 'BTN' : '',
       );
       uiElements.add(newElement);
@@ -143,7 +143,15 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget build(BuildContext context) {
     final selected = selectedElement;
 
-    return Scaffold(
+    return PopScope(
+      canPop: true,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) {
+          SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+          SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+        }
+      },
+      child: Scaffold(
       floatingActionButton: selected != null
           ? null
           : Column(
@@ -162,6 +170,13 @@ class _EditorScreenState extends State<EditorScreen> {
                   onPressed: () => _addElement('slider'),
                   icon: const Icon(Icons.tune),
                   label: Text(widget.localization.get('pedal')),
+                ),
+                const SizedBox(height: 8),
+                FloatingActionButton.extended(
+                  heroTag: 'b3',
+                  onPressed: () => _addElement('telemetry'),
+                  icon: const Icon(Icons.speed),
+                  label: Text(widget.localization.get('telemetry')),
                 ),
               ],
             ),
@@ -304,6 +319,7 @@ class _EditorScreenState extends State<EditorScreen> {
             ),
         ],
       ),
+    ),
     );
   }
 }

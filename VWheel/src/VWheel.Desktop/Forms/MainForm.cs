@@ -66,6 +66,8 @@ public partial class MainForm : Form
             {
                 Process.Start(new ProcessStartInfo { FileName = VJoyConfExePath, UseShellExecute = true });
                 _isRealExit = true;
+                _trayIcon.Visible = false;
+                _trayIcon.Dispose();
                 Environment.Exit(0);
                 return;
             }
@@ -97,11 +99,21 @@ public partial class MainForm : Form
     {
         SessionSnapshot snapshot = _useCase.GetSnapshot();
         string ffbLine = _useCase.GetText(snapshot.HasFfbSupport ? "ffb_active" : "ffb_alert");
+        if (snapshot.HasFfbSupport)
+        {
+            ffbLine = $"{ffbLine} ({snapshot.FfbPacketsSent} pkts | last: {snapshot.LastFfbIntensity})";
+        }
+        string telemetryLine = string.IsNullOrEmpty(snapshot.ActiveTelemetrySource)
+            ? _useCase.GetText("tel_wait")
+            : $"{snapshot.ActiveTelemetrySource} ({FormatGear(snapshot.Telemetry.Gear)} | {snapshot.Telemetry.Rpm} RPM | {snapshot.Telemetry.SpeedKmh:F0} km/h)";
 
         string text = snapshot.Status switch
         {
             SessionStatus.Connected =>
                 $"{_useCase.GetText("telemetry")}\r\n\r\n" +
+                $"{_useCase.GetText("link")}{snapshot.TransportMode} [{snapshot.RemoteEndpointLabel}]\r\n" +
+                $"{_useCase.GetText("diag")}{snapshot.PacketsPerSecond} Hz | {snapshot.MaxPacketGapMs:F1} ms\r\n" +
+                $"{_useCase.GetText("tel_src")}{telemetryLine}\r\n\r\n" +
                 $"{_useCase.GetText("steer")}{snapshot.Input.SteeringAngle:F2}°\r\n" +
                 $"{_useCase.GetText("accel")}{snapshot.Input.Throttle}\r\n" +
                 $"{_useCase.GetText("brake")}{snapshot.Input.Brake}\r\n" +
@@ -109,9 +121,11 @@ public partial class MainForm : Form
                 $"{_useCase.GetText("btns")}{Convert.ToString(snapshot.Input.Buttons, 2).PadLeft(32, '0')}\r\n\r\n" +
                 ffbLine,
             SessionStatus.Disconnected =>
-                $"{_useCase.GetText("disconnected")}\r\n\r\n{ffbLine}",
+                $"{_useCase.GetText("disconnected")}\r\n\r\n" +
+                $"{_useCase.GetText("tel_src")}{telemetryLine}\r\n\r\n{ffbLine}",
             _ =>
-                $"{_useCase.GetText("waiting")}\r\n\r\n{ffbLine}"
+                $"{_useCase.GetText("waiting")}\r\n\r\n" +
+                $"{_useCase.GetText("tel_src")}{telemetryLine}\r\n\r\n{ffbLine}"
         };
 
         if (force || !string.Equals(text, _lastRenderedText, StringComparison.Ordinal))
@@ -120,6 +134,13 @@ public partial class MainForm : Form
             txtLog.Text = text;
         }
     }
+
+    private static string FormatGear(sbyte gear) => gear switch
+    {
+        < 0 => "R",
+        0 => "N",
+        _ => gear.ToString()
+    };
 
     private void UpdateStaticTexts()
     {

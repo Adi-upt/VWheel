@@ -5,6 +5,7 @@ import '../../application/services/localization_service.dart';
 import '../../application/services/menu_session_service.dart';
 import '../../domain/enums/connection_mode.dart';
 import '../../domain/enums/sensor_mode.dart';
+import '../../domain/models/driving_route_args.dart';
 
 class MainMenuScreen extends StatefulWidget {
   const MainMenuScreen({
@@ -39,7 +40,7 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
 
   void _showSettingsDialog() {
     final current = widget.sessionService.settings;
-    bool tempUsb = current.isUsbMode;
+    ConnectionMode tempConnMode = current.connectionMode;
     String tempLang = widget.localization.currentLanguage;
     SensorMode tempSensor = current.sensorMode;
 
@@ -95,16 +96,33 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                     },
                   ),
                   const SizedBox(height: 15),
-                  SwitchListTile(
-                    title: Text(widget.localization.get('usb_mode')),
-                    subtitle: Text(widget.localization.get('adb_rec')),
-                    value: tempUsb,
+                  DropdownButtonFormField<ConnectionMode>(
+                    decoration: InputDecoration(
+                      labelText: widget.localization.get('conn_mode'),
+                    ),
+                    initialValue: tempConnMode,
+                    items: [
+                      DropdownMenuItem(
+                        value: ConnectionMode.auto,
+                        child: Text(widget.localization.get('conn_auto')),
+                      ),
+                      DropdownMenuItem(
+                        value: ConnectionMode.wifi,
+                        child: Text(widget.localization.get('conn_wifi')),
+                      ),
+                      DropdownMenuItem(
+                        value: ConnectionMode.usb,
+                        child: Text(widget.localization.get('conn_usb')),
+                      ),
+                    ],
                     onChanged: (val) {
-                      setDialogState(() => tempUsb = val);
+                      if (val != null) {
+                        setDialogState(() => tempConnMode = val);
+                      }
                     },
                   ),
                   Padding(
-                    padding: const EdgeInsets.all(16.0),
+                    padding: const EdgeInsets.only(top: 12.0),
                     child: Text(
                       widget.localization.get('wifi_hint'),
                       style:
@@ -122,7 +140,7 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                 ElevatedButton(
                   onPressed: () {
                     widget.sessionService.saveSettings(
-                      isUsbMode: tempUsb,
+                      connectionMode: tempConnMode,
                       language: tempLang,
                       sensorMode: tempSensor,
                     );
@@ -217,9 +235,11 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
     final activeSlot = widget.sessionService.settings.activeSlot;
     final isReady = connection.isReady;
     final isUsb = connection.mode == ConnectionMode.usb;
-    final statusLabel = isUsb
-        ? widget.localization.get('usb_enabled')
-        : '${widget.localization.get('target')}${connection.targetIp ?? widget.localization.get('searching')}';
+    final statusLabel = !isReady
+        ? widget.localization.get('searching')
+        : isUsb
+            ? widget.localization.get('usb_enabled')
+            : '${widget.localization.get('wifi_enabled')}\n${widget.localization.get('target')}${connection.targetIp}';
 
     return Scaffold(
       appBar: AppBar(
@@ -252,7 +272,7 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Icon(
-                  isUsb
+                  isUsb && isReady
                       ? Icons.usb
                       : (isReady ? Icons.wifi : Icons.wifi_find),
                   size: 64,
@@ -325,11 +345,20 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                     ),
                   ),
                   onPressed: isReady
-                      ? () => Navigator.pushNamed(
+                      ? () async {
+                          widget.sessionService.pauseDiscovery();
+                          await Navigator.pushNamed(
                             context,
                             '/play',
-                            arguments: connection.targetIp,
-                          )
+                            arguments: DrivingRouteArgs(
+                              targetIp: connection.targetIp!,
+                              connectionMode: connection.mode,
+                            ),
+                          );
+                          if (mounted) {
+                            await widget.sessionService.resumeDiscovery();
+                          }
+                        }
                       : null,
                   child: Text(
                     widget.localization.get('start'),
@@ -349,7 +378,13 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                     ),
                     side: const BorderSide(color: Colors.white54, width: 1),
                   ),
-                  onPressed: () => Navigator.pushNamed(context, '/editor'),
+                  onPressed: () async {
+                    widget.sessionService.pauseDiscovery();
+                    await Navigator.pushNamed(context, '/editor');
+                    if (mounted) {
+                      await widget.sessionService.resumeDiscovery();
+                    }
+                  },
                   child: Text(
                     widget.localization.get('edit'),
                     style: const TextStyle(fontSize: 18, color: Colors.white),

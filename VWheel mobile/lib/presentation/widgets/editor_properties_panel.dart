@@ -31,6 +31,7 @@ class EditorPropertiesPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final panelAtRight = element.x < MediaQuery.of(context).size.width / 2;
     final canPaste = copiedWidth != null && copiedHeight != null;
+    final isTelemetry = element.type == 'telemetry';
 
     return Positioned(
       left: panelAtRight ? null : 0,
@@ -77,18 +78,20 @@ class EditorPropertiesPanel extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    TextFormField(
-                      key: ValueKey('txt_${element.id}'),
-                      initialValue: element.text,
-                      decoration: InputDecoration(
-                        labelText: localization.get('display_text'),
+                    if (!isTelemetry) ...[
+                      TextFormField(
+                        key: ValueKey('txt_${element.id}'),
+                        initialValue: element.text,
+                        decoration: InputDecoration(
+                          labelText: localization.get('display_text'),
+                        ),
+                        onChanged: (val) {
+                          element.text = val;
+                          onChanged();
+                        },
                       ),
-                      onChanged: (val) {
-                        element.text = val;
-                        onChanged();
-                      },
-                    ),
-                    const SizedBox(height: 15),
+                      const SizedBox(height: 15),
+                    ],
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -162,38 +165,42 @@ class EditorPropertiesPanel extends StatelessWidget {
                       600,
                       (v) => element.y = v,
                     ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<int>(
-                      key: ValueKey(element.id),
-                      decoration: InputDecoration(
-                        labelText: localization.get('mapping'),
-                      ),
-                      initialValue: element.bindIndex,
-                      items: List.generate(
-                        32,
-                        (i) => DropdownMenuItem(
-                          value: i,
-                          child: Text('${localization.get('vjoy_btn')}${i + 1}'),
+                    if (!isTelemetry) ...[
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<int>(
+                        key: ValueKey(element.id),
+                        decoration: InputDecoration(
+                          labelText: localization.get('mapping'),
                         ),
-                      )..addAll([
-                          DropdownMenuItem(
-                            value: 100,
-                            child: Text(localization.get('y_axis')),
+                        initialValue: element.bindIndex,
+                        items: List.generate(
+                          32,
+                          (i) => DropdownMenuItem(
+                            value: i,
+                            child: Text(
+                              '${localization.get('vjoy_btn')}${i + 1}',
+                            ),
                           ),
-                          DropdownMenuItem(
-                            value: 101,
-                            child: Text(localization.get('z_axis')),
-                          ),
-                          DropdownMenuItem(
-                            value: 102,
-                            child: Text(localization.get('rx_axis')),
-                          ),
-                        ]),
-                      onChanged: (v) {
-                        element.bindIndex = v ?? 0;
-                        onChanged();
-                      },
-                    ),
+                        )..addAll([
+                            DropdownMenuItem(
+                              value: 100,
+                              child: Text(localization.get('y_axis')),
+                            ),
+                            DropdownMenuItem(
+                              value: 101,
+                              child: Text(localization.get('z_axis')),
+                            ),
+                            DropdownMenuItem(
+                              value: 102,
+                              child: Text(localization.get('rx_axis')),
+                            ),
+                          ]),
+                        onChanged: (v) {
+                          element.bindIndex = v ?? 0;
+                          onChanged();
+                        },
+                      ),
+                    ],
                     const SizedBox(height: 25),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(

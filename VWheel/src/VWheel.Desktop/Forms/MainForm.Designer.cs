@@ -22,9 +22,9 @@ public partial class MainForm
         // btnStart
         btnStart.BackColor = Color.FromArgb(192, 255, 192);
         btnStart.Cursor = Cursors.Hand;
-        btnStart.Location = new Point(406, 92);
+        btnStart.Location = new Point(620, 92);
         btnStart.Name = "btnStart";
-        btnStart.Size = new Size(90, 28);
+        btnStart.Size = new Size(120, 32);
         btnStart.TabIndex = 0;
         btnStart.Text = "Start";
         btnStart.UseVisualStyleBackColor = false;
@@ -33,9 +33,9 @@ public partial class MainForm
         // btnClose
         btnClose.BackColor = Color.FromArgb(255, 192, 192);
         btnClose.Cursor = Cursors.Hand;
-        btnClose.Location = new Point(406, 132);
+        btnClose.Location = new Point(620, 136);
         btnClose.Name = "btnClose";
-        btnClose.Size = new Size(90, 28);
+        btnClose.Size = new Size(120, 32);
         btnClose.TabIndex = 1;
         btnClose.Text = "Hide";
         btnClose.UseVisualStyleBackColor = false;
@@ -44,12 +44,12 @@ public partial class MainForm
         // txtLog
         txtLog.BackColor = Color.FromArgb(48, 48, 48);
         txtLog.ForeColor = Color.White;
-        txtLog.Font = new Font("Consolas", 10F);
+        txtLog.Font = new Font("Consolas", 9.5F);
         txtLog.Location = new Point(31, 92);
         txtLog.Multiline = true;
         txtLog.Name = "txtLog";
         txtLog.ReadOnly = true;
-        txtLog.Size = new Size(354, 210);
+        txtLog.Size = new Size(560, 260);
         txtLog.TabIndex = 2;
         txtLog.TabStop = false;
 
@@ -69,7 +69,7 @@ public partial class MainForm
         lblAbout.BackColor = Color.Transparent;
         lblAbout.Font = new Font("Segoe UI", 10.5F);
         lblAbout.ForeColor = Color.White;
-        lblAbout.Location = new Point(31, 355);
+        lblAbout.Location = new Point(31, 372);
         lblAbout.Name = "lblAbout";
         lblAbout.TabIndex = 4;
         lblAbout.Text = "By Adi";
