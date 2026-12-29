@@ -11,6 +11,11 @@
     <RootNamespace>VWheel.Desktop</RootNamespace>
     <AssemblyName>VWheel</AssemblyName>
     <ApplicationIcon>..\..\logo.ico</ApplicationIcon>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
+    <Product>VWheel Server</Product>
+    <Company>Adi Co.</Company>
   </PropertyGroup>
 
   <ItemGroup>

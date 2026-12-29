@@ -1,11 +1,16 @@
 enum ElementType {
   button('button'),
-  slider('slider');
+  slider('slider'),
+  telemetry('telemetry');
 
   const ElementType(this.value);
   final String value;
 
   static ElementType fromValue(String raw) {
-    return raw == 'slider' ? ElementType.slider : ElementType.button;
+    return switch (raw) {
+      'slider' => ElementType.slider,
+      'telemetry' => ElementType.telemetry,
+      _ => ElementType.button,
+    };
   }
 }

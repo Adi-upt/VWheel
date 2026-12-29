@@ -102,7 +102,24 @@ public abstract class TelemetryProviderBase<TRaw> : ITelemetryProviderPort
                     connected = false;
                     OnDisconnected();
                 }
+
+                if (!await WaitTickSafeAsync(timer, token).ConfigureAwait(false))
+                {
+                    break;
+                }
             }
+        }
+    }
+
+    private static async Task<bool> WaitTickSafeAsync(PeriodicTimer timer, CancellationToken token)
+    {
+        try
+        {
+            return await timer.WaitForNextTickAsync(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
         }
     }
 

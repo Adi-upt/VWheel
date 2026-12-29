@@ -10,6 +10,11 @@ public sealed class GammaSteeringStrategy : ISteeringCurveStrategy
 
     public int MapAngleToAxis(float angleDeg, AxisCalibration calibration)
     {
+        if (!float.IsFinite(angleDeg))
+        {
+            return CenterAxisValue;
+        }
+
         float halfLock = MathF.Max(1f, calibration.MaxRotationDegrees / 2f);
         float deadzone = Math.Clamp(calibration.DeadzoneDegrees, 0f, halfLock - 0.1f);
         float absAngle = MathF.Abs(angleDeg);

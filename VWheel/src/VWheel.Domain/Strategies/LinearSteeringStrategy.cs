@@ -9,6 +9,11 @@ public sealed class LinearSteeringStrategy : ISteeringCurveStrategy
 
     public int MapAngleToAxis(float angleDeg, AxisCalibration calibration)
     {
+        if (!float.IsFinite(angleDeg))
+        {
+            return 16384;
+        }
+
         float halfLock = MathF.Max(1f, calibration.MaxRotationDegrees / 2f);
         float clamped = Math.Clamp(angleDeg, -halfLock, halfLock);
         float normalized = (clamped + halfLock) / (2f * halfLock);

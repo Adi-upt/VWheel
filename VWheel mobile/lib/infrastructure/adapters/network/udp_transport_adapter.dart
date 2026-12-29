@@ -13,7 +13,7 @@ class UdpTransportAdapter implements TransportPort {
   InternetAddress? _pcAddress;
 
   @override
-  Future<void> connect(
+  Future<bool> connect(
     String targetIp,
     void Function(Uint8List packet) onInboundPacket,
   ) async {
@@ -26,15 +26,26 @@ class UdpTransportAdapter implements TransportPort {
         inboundFfbPort,
         reuseAddress: true,
       );
-      _inboundSocket!.listen((RawSocketEvent event) {
-        if (event != RawSocketEvent.read) return;
-        final dg = _inboundSocket?.receive();
-        if (dg != null && dg.data.isNotEmpty) {
-          onInboundPacket(dg.data);
-        }
-      });
+      _inboundSocket!.listen(
+        (RawSocketEvent event) {
+          if (event != RawSocketEvent.read) return;
+          while (true) {
+            final dg = _inboundSocket?.receive();
+            if (dg == null) break;
+            if (dg.data.isNotEmpty) {
+              onInboundPacket(dg.data);
+            }
+          }
+        },
+        onError: (Object e) {
+          debugPrint('UDP inbound error: $e');
+        },
+      );
+      return true;
     } catch (e) {
       debugPrint('Network error: $e');
+      disconnect();
+      return false;
     }
   }
 
@@ -43,7 +54,11 @@ class UdpTransportAdapter implements TransportPort {
     final socket = _sendSocket;
     final address = _pcAddress;
     if (socket == null || address == null) return;
-    socket.send(packet, address, serverPort);
+    try {
+      socket.send(packet, address, serverPort);
+    } catch (e) {
+      debugPrint('UDP send error: $e');
+    }
   }
 
   @override

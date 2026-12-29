@@ -14,4 +14,8 @@
     <ProjectReference Include="..\VWheel.Application\VWheel.Application.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="VWheel.Tests" />
+  </ItemGroup>
+
 </Project>

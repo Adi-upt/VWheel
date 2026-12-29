@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../../application/services/localization_service.dart';
@@ -29,8 +31,11 @@ class EditorPropertiesPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final panelAtRight = element.x < MediaQuery.of(context).size.width / 2;
+    final panelAtRight = (element.x + element.width / 2.0) < 0.5;
     final canPaste = copiedWidth != null && copiedHeight != null;
+    final isTelemetry = element.type == 'telemetry';
+    final maxX = max(0.0, 1.0 - element.width);
+    final maxY = max(0.0, 1.0 - element.height);
 
     return Positioned(
       left: panelAtRight ? null : 0,
@@ -77,18 +82,20 @@ class EditorPropertiesPanel extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    TextFormField(
-                      key: ValueKey('txt_${element.id}'),
-                      initialValue: element.text,
-                      decoration: InputDecoration(
-                        labelText: localization.get('display_text'),
+                    if (!isTelemetry) ...[
+                      TextFormField(
+                        key: ValueKey('txt_${element.id}'),
+                        initialValue: element.text,
+                        decoration: InputDecoration(
+                          labelText: localization.get('display_text'),
+                        ),
+                        onChanged: (val) {
+                          element.text = val;
+                          onChanged();
+                        },
                       ),
-                      onChanged: (val) {
-                        element.text = val;
-                        onChanged();
-                      },
-                    ),
-                    const SizedBox(height: 15),
+                      const SizedBox(height: 15),
+                    ],
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -137,63 +144,79 @@ class EditorPropertiesPanel extends StatelessWidget {
                     _buildSlider(
                       localization.get('width'),
                       element.width,
-                      20,
-                      600,
-                      (v) => element.width = v,
+                      VWheelElement.minNormalizedWidth,
+                      1.0,
+                      (v) {
+                        element.width = v;
+                        element.clampNormalized();
+                      },
                     ),
                     _buildSlider(
                       localization.get('height'),
                       element.height,
-                      20,
-                      600,
-                      (v) => element.height = v,
+                      VWheelElement.minNormalizedHeight,
+                      1.0,
+                      (v) {
+                        element.height = v;
+                        element.clampNormalized();
+                      },
                     ),
                     _buildSlider(
                       localization.get('pos_x'),
                       element.x,
-                      0,
-                      1000,
-                      (v) => element.x = v,
+                      0.0,
+                      maxX,
+                      (v) {
+                        element.x = v;
+                        element.clampNormalized();
+                      },
                     ),
                     _buildSlider(
                       localization.get('pos_y'),
                       element.y,
-                      0,
-                      600,
-                      (v) => element.y = v,
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<int>(
-                      key: ValueKey(element.id),
-                      decoration: InputDecoration(
-                        labelText: localization.get('mapping'),
-                      ),
-                      initialValue: element.bindIndex,
-                      items: List.generate(
-                        32,
-                        (i) => DropdownMenuItem(
-                          value: i,
-                          child: Text('${localization.get('vjoy_btn')}${i + 1}'),
-                        ),
-                      )..addAll([
-                          DropdownMenuItem(
-                            value: 100,
-                            child: Text(localization.get('y_axis')),
-                          ),
-                          DropdownMenuItem(
-                            value: 101,
-                            child: Text(localization.get('z_axis')),
-                          ),
-                          DropdownMenuItem(
-                            value: 102,
-                            child: Text(localization.get('rx_axis')),
-                          ),
-                        ]),
-                      onChanged: (v) {
-                        element.bindIndex = v ?? 0;
-                        onChanged();
+                      0.0,
+                      maxY,
+                      (v) {
+                        element.y = v;
+                        element.clampNormalized();
                       },
                     ),
+                    if (!isTelemetry) ...[
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<int>(
+                        key: ValueKey(element.id),
+                        decoration: InputDecoration(
+                          labelText: localization.get('mapping'),
+                        ),
+                        initialValue: element.bindIndex,
+                        items: List.generate(
+                          32,
+                          (i) => DropdownMenuItem(
+                            value: i,
+                            child: Text(
+                              '${localization.get('vjoy_btn')}${i + 1}',
+                            ),
+                          ),
+                        )..addAll([
+                            DropdownMenuItem(
+                              value: 100,
+                              child: Text(localization.get('y_axis')),
+                            ),
+                            DropdownMenuItem(
+                              value: 101,
+                              child: Text(localization.get('z_axis')),
+                            ),
+                            DropdownMenuItem(
+                              value: 102,
+                              child: Text(localization.get('rx_axis')),
+                            ),
+                          ]),
+                        onChanged: (v) {
+                          element.bindIndex = v ?? 0;
+                          onChanged();
+                        },
+                      ),
+                    ],
                     const SizedBox(height: 25),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
@@ -223,30 +246,36 @@ class EditorPropertiesPanel extends StatelessWidget {
   Widget _buildSlider(
     String label,
     double value,
-    double min,
-    double max,
+    double minVal,
+    double maxVal,
     void Function(double) applyValue,
   ) {
+    final isLocked = maxVal <= minVal + 0.001;
+    final sliderMax = isLocked ? minVal + 0.001 : maxVal;
+    final clampedValue = value.clamp(minVal, sliderMax);
+
     return Row(
       children: [
         SizedBox(
-          width: 55,
+          width: 60,
           child: Text(
-            '$label:\n${value.toInt()}',
+            '$label:\n${(value * 100).round()}%',
             style: const TextStyle(fontSize: 12),
           ),
         ),
         Expanded(
           child: Slider(
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
+            value: clampedValue,
+            min: minVal,
+            max: sliderMax,
             activeColor: Colors.white54,
             inactiveColor: Colors.white12,
-            onChanged: (v) {
-              applyValue(v);
-              onChanged();
-            },
+            onChanged: isLocked
+                ? null
+                : (v) {
+                    applyValue(v);
+                    onChanged();
+                  },
           ),
         ),
       ],

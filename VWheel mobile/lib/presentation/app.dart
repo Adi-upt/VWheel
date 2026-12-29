@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../application/ports/device_display_port.dart';
 import '../application/ports/discovery_port.dart';
 import '../application/ports/haptics_port.dart';
+import '../application/ports/hardware_key_port.dart';
 import '../application/ports/sensor_source_port.dart';
 import '../application/ports/storage_port.dart';
 import '../application/ports/transport_port.dart';
@@ -18,17 +20,23 @@ class VWheelApp extends StatefulWidget {
     required this.localization,
     required this.storage,
     required this.discovery,
-    required this.transport,
+    required this.udpTransport,
+    required this.tcpTransport,
     required this.sensors,
     required this.haptics,
+    required this.display,
+    required this.hardwareKeys,
   });
 
   final LocalizationService localization;
   final StoragePort storage;
   final DiscoveryPort discovery;
-  final TransportPort transport;
+  final TransportPort udpTransport;
+  final TransportPort tcpTransport;
   final SensorSourcePort sensors;
   final HapticsPort haptics;
+  final DeviceDisplayPort display;
+  final HardwareKeyPort hardwareKeys;
 
   @override
   State<VWheelApp> createState() => _VWheelAppState();
@@ -80,9 +88,12 @@ class _VWheelAppState extends State<VWheelApp> {
             '/play': (context) => DrivingScreen(
                   sessionService: DrivingSessionService(
                     storage: widget.storage,
-                    transport: widget.transport,
+                    udpTransport: widget.udpTransport,
+                    tcpTransport: widget.tcpTransport,
                     sensors: widget.sensors,
                     haptics: widget.haptics,
+                    display: widget.display,
+                    hardwareKeys: widget.hardwareKeys,
                   ),
                   localization: widget.localization,
                 ),

@@ -34,6 +34,10 @@ internal static class VJoyNative
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SetBtn([MarshalAs(UnmanagedType.Bool)] bool value, uint rID, byte nBtn);
 
+    [DllImport(DllName, EntryPoint = "UpdateVJD", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool UpdateVJD(uint rID, ref JoystickPositionV2 pData);
+
     [DllImport(DllName, EntryPoint = "IsDeviceFfb", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool IsDeviceFfb(uint rID);

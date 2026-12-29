@@ -52,4 +52,16 @@ public class SteeringCurveStrategyTests
         Assert.True(negativeHalf < 16384 && negativeHalf > 8192);
         Assert.Equal(32768, positiveHalf + negativeHalf);
     }
+
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    public void Strategies_NonFiniteAngle_ReturnCenter(float badAngle)
+    {
+        var calibration = new AxisCalibration(MaxRotationDegrees: 360f, DeadzoneDegrees: 2f, Gamma: 2.0f);
+
+        Assert.Equal(16384, new LinearSteeringStrategy().MapAngleToAxis(badAngle, calibration));
+        Assert.Equal(16384, new GammaSteeringStrategy().MapAngleToAxis(badAngle, calibration));
+    }
 }
