@@ -248,24 +248,22 @@ class QuaternionSteeringStrategy implements SteeringStrategy {
   QuaternionSteeringStrategy({double maxRotationDegrees = 360.0})
       : _halfLock = max(10.0, maxRotationDegrees / 2.0);
 
+  static const double _minTrackingInPlaneGravity = 0.25;
+
   final double _halfLock;
-  bool _hasReference = false;
-  double _refX = 0.0;
-  double _refY = 0.0;
-  double _refZ = 0.0;
-  double _refW = 1.0;
+  bool _hasInitialized = false;
+  bool _hasUprightSign = false;
+  double _uprightGxSign = 1.0;
 
   bool _hasLastSample = false;
   double _lastX = 0.0;
   double _lastY = 0.0;
   double _lastZ = 0.0;
   double _lastW = 1.0;
+  double _lastGx = 1.0;
+  double _lastGy = 0.0;
 
   bool _isHorizontalLevel = false;
-  bool _lastInPlaneValid = false;
-  double _lastTrueRollDeg = 0.0;
-
-  double _prevWrappedDeg = 0.0;
   double _rawUnwrappedDeg = 0.0;
   double _currentAngle = 0.0;
 
@@ -308,44 +306,49 @@ class QuaternionSteeringStrategy implements SteeringStrategy {
     final gz = 1.0 - 2.0 * (nx * nx + ny * ny);
     final gravity = _evaluateGravityHorizontal(gx, gy, gz);
     _isHorizontalLevel = gravity.isLevel;
-    _lastInPlaneValid = gravity.inPlaneValid;
-    _lastTrueRollDeg = gravity.trueRollDeg;
+
+    final inPlaneNorm = sqrt(gx * gx + gy * gy);
+    if (inPlaneNorm >= _minTrackingInPlaneGravity) {
+      if (!_hasUprightSign) {
+        _uprightGxSign = gx >= 0.0 ? 1.0 : -1.0;
+        _hasUprightSign = true;
+      }
+
+      // Gravity-locked full-360° angle: completely immune to world-yaw drift & holonomy.
+      final wrappedGravityDeg =
+          atan2(-_uprightGxSign * gy, _uprightGxSign * gx) * (180.0 / pi);
+      if (!_hasInitialized) {
+        _rawUnwrappedDeg = wrappedGravityDeg;
+        _hasInitialized = true;
+      } else {
+        final turnCount =
+            ((_rawUnwrappedDeg - wrappedGravityDeg) / 360.0).round();
+        _rawUnwrappedDeg =
+            (turnCount * 360.0 + wrappedGravityDeg).clamp(-1440.0, 1440.0);
+      }
+    } else if (!_hasInitialized) {
+      _rawUnwrappedDeg = 0.0;
+      _hasInitialized = true;
+    } else if (_hasLastSample) {
+      // Flat-phone fallback: incremental twist step conj(_lastQ) * q.
+      var sz = _lastW * nz - _lastX * ny + _lastY * nx - _lastZ * nw;
+      var sw = _lastW * nw + _lastX * nx + _lastY * ny + _lastZ * nz;
+      if (sw < 0.0) {
+        sz = -sz;
+        sw = -sw;
+      }
+      final stepDeg = 2.0 * atan2(sz, sw) * (180.0 / pi);
+      _rawUnwrappedDeg = (_rawUnwrappedDeg + stepDeg).clamp(-1440.0, 1440.0);
+    }
 
     _lastX = nx;
     _lastY = ny;
     _lastZ = nz;
     _lastW = nw;
+    _lastGx = gx;
+    _lastGy = gy;
     _hasLastSample = true;
 
-    if (!_hasReference) {
-      _refX = nx;
-      _refY = ny;
-      _refZ = nz;
-      _refW = nw;
-      _hasReference = true;
-      _prevWrappedDeg = 0.0;
-      _rawUnwrappedDeg = _lastInPlaneValid ? _lastTrueRollDeg : 0.0;
-      _currentAngle = _rawUnwrappedDeg.clamp(-_halfLock, _halfLock);
-      return _currentAngle;
-    }
-
-    // Relative quaternion q_rel = q_ref^-1 * q (only z and w needed for Z swing-twist).
-    var rz = _refW * nz - _refX * ny + _refY * nx - _refZ * nw;
-    var rw = _refW * nw + _refX * nx + _refY * ny + _refZ * nz;
-
-    // Handle quaternion double cover (-q == q).
-    if (rw < 0.0) {
-      rz = -rz;
-      rw = -rw;
-    }
-
-    final wrappedDeg = 2.0 * atan2(rz, rw) * (180.0 / pi);
-    var delta = wrappedDeg - _prevWrappedDeg;
-    if (delta > 180.0) delta -= 360.0;
-    if (delta < -180.0) delta += 360.0;
-
-    _prevWrappedDeg = wrappedDeg;
-    _rawUnwrappedDeg = (_rawUnwrappedDeg + delta).clamp(-1440.0, 1440.0);
     _currentAngle = _rawUnwrappedDeg.clamp(-_halfLock, _halfLock);
     return _currentAngle;
   }
@@ -356,25 +359,29 @@ class QuaternionSteeringStrategy implements SteeringStrategy {
       return false;
     }
 
-    _refX = _lastX;
-    _refY = _lastY;
-    _refZ = _lastZ;
-    _refW = _lastW;
-    _hasReference = true;
-    _prevWrappedDeg = 0.0;
-    _rawUnwrappedDeg = _lastTrueRollDeg;
+    _uprightGxSign = _lastGx >= 0.0 ? 1.0 : -1.0;
+    _hasUprightSign = true;
+    final wrappedGravityDeg =
+        atan2(-_uprightGxSign * _lastGy, _uprightGxSign * _lastGx) *
+            (180.0 / pi);
+    _rawUnwrappedDeg = wrappedGravityDeg;
     _currentAngle = _rawUnwrappedDeg.clamp(-_halfLock, _halfLock);
     return true;
   }
 
   @override
   void reset() {
-    _hasReference = false;
+    _hasInitialized = false;
+    _hasUprightSign = false;
+    _uprightGxSign = 1.0;
     _hasLastSample = false;
+    _lastX = 0.0;
+    _lastY = 0.0;
+    _lastZ = 0.0;
+    _lastW = 1.0;
+    _lastGx = 1.0;
+    _lastGy = 0.0;
     _isHorizontalLevel = false;
-    _lastInPlaneValid = false;
-    _lastTrueRollDeg = 0.0;
-    _prevWrappedDeg = 0.0;
     _rawUnwrappedDeg = 0.0;
     _currentAngle = 0.0;
   }

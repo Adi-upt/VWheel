@@ -136,6 +136,55 @@ void main() {
       expect(resetStrategy.recenter(), isTrue);
       expect(resetStrategy.currentAngle, closeTo(0.0, 0.05));
     });
+
+    test('QuaternionSteeringStrategy has zero drift after world-yaw drift and pitch/yaw holonomy', () {
+      List<double> qMul(List<double> a, List<double> b) => [
+            a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+            a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+            a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+            a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+          ];
+      List<double> qAxisZ(double deg) {
+        final h = deg * pi / 360.0;
+        return [0.0, 0.0, sin(h), cos(h)];
+      }
+
+      List<double> qAxisY(double deg) {
+        final h = deg * pi / 360.0;
+        return [0.0, sin(h), 0.0, cos(h)];
+      }
+
+      final qUpright = qAxisY(90.0);
+      List<double> buildSample(double worldYawDeg, double pitchDeg, double steerDeg) {
+        return qMul(
+          qMul(qAxisZ(worldYawDeg), qUpright),
+          qMul(qAxisY(pitchDeg), qAxisZ(steerDeg)),
+        );
+      }
+
+      final strategy = QuaternionSteeringStrategy(maxRotationDegrees: 900.0);
+      var q = buildSample(0.0, 0.0, 0.0);
+      expect(strategy.computeFromQuaternion(q[0], q[1], q[2], q[3]), closeTo(0.0, 0.01));
+
+      // Simulate 100 steering cycles with continuous world-yaw drift (0 -> 180 deg)
+      // and +/-25 deg pitch wobble while steering between -240 and +240 deg.
+      const stepsPerCycle = 24;
+      const totalCycles = 100;
+      for (var c = 0; c < totalCycles; c++) {
+        for (var s = 0; s < stepsPerCycle; s++) {
+          final progress = (c * stepsPerCycle + s) / (totalCycles * stepsPerCycle);
+          final worldYaw = progress * 180.0;
+          final pitch = sin(progress * pi * 20.0) * 25.0;
+          final steer = sin((s / stepsPerCycle) * pi * 2.0) * 240.0;
+          q = buildSample(worldYaw, pitch, steer);
+          strategy.computeFromQuaternion(q[0], q[1], q[2], q[3]);
+        }
+      }
+
+      // Return to steer == 0 deg with massive accumulated world-yaw (180 deg) & pitch (20 deg).
+      q = buildSample(180.0, 20.0, 0.0);
+      expect(strategy.computeFromQuaternion(q[0], q[1], q[2], q[3]), closeTo(0.0, 0.01));
+    });
   });
 
   group('AppConnectionState', () {
